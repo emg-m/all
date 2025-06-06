@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Raspberry Pi Music Player</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <h1>Raspberry Pi Music Player</h1>
+
+    <div id="main-container">
+        <div id="player-section">
+            <h2>Player Controls</h2>
+            <div id="player-controls">
+                <button id="play-btn">Play Current/Selected</button>
+                <button id="pause-btn">Pause</button>
+                <button id="resume-btn">Resume</button>
+                <button id="stop-btn">Stop</button>
+                <button id="prev-btn">Previous Song</button>
+                <button id="next-btn">Next Song</button>
+            </div>
+
+            <div id="status-display">
+                <h3>Current Status</h3>
+                <p><strong>Song:</strong> <span id="current-song">N/A</span></p>
+                <p><strong>State:</strong> <span id="player-status">Idle</span></p>
+                <p><em><small>Library songs: <span id="library-size-display">0</span></small></em></p>
+            </div>
+        </div>
+
+        <div id="queue-section">
+            <h2>Song Queue</h2>
+            <div id="queue-management">
+                <input type="text" id="song-path-input" placeholder="Enter song path (e.g., /tmp/test.mp3)">
+                <button id="add-song-btn">Add to Queue</button>
+                <button id="shuffle-queue-btn">Shuffle Queue</button> <!-- New Button -->
+                <button id="clear-queue-btn">Clear Queue</button>
+            </div>
+            <div id="queue-container">
+                <h3>Current Queue (<span id="queue-length-display">0</span> songs)</h3>
+                <ol id="song-queue-list"></ol>
+            </div>
+        </div>
+    </div>
+
+    <div id="library-section">
+        <h2>Music Library</h2>
+        <button id="add-all-library-to-queue-btn">Add All to Queue</button>
+        <button id="load-library-shuffled-btn">Load Library Shuffled to Queue</button> <!-- New Button -->
+        <div id="library-list-container">
+            <ul id="library-list"></ul>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Player control buttons
+            const playBtn = document.getElementById('play-btn');
+            const pauseBtn = document.getElementById('pause-btn');
+            const resumeBtn = document.getElementById('resume-btn');
+            const stopBtn = document.getElementById('stop-btn');
+            const prevBtn = document.getElementById('prev-btn');
+            const nextBtn = document.getElementById('next-btn');
+
+            // Status display elements
+            const currentSongEl = document.getElementById('current-song');
+            const playerStatusEl = document.getElementById('player-status');
+            const librarySizeDisplayEl = document.getElementById('library-size-display');
+            const queueLengthDisplayEl = document.getElementById('queue-length-display');
+
+            // Queue management elements
+            const songPathInput = document.getElementById('song-path-input');
+            const addSongBtn = document.getElementById('add-song-btn');
+            const shuffleQueueBtn = document.getElementById('shuffle-queue-btn'); // New
+            const clearQueueBtn = document.getElementById('clear-queue-btn');
+            const songQueueListEl = document.getElementById('song-queue-list');
+
+            // Library elements
+            const addAllToQueueBtn = document.getElementById('add-all-library-to-queue-btn');
+            const loadLibraryShuffledBtn = document.getElementById('load-library-shuffled-btn'); // New
+            const libraryListEl = document.getElementById('library-list');
+            let currentLibrary = [];
+
+            // --- Core Functions ---
+            function fetchData(url, method = 'GET', body = null) {
+                const options = { method };
+                if (body) {
+                    options.headers = { 'Content-Type': 'application/json' };
+                    options.body = JSON.stringify(body);
+                }
+                return fetch(url, options)
+                    .then(response => {
+                        if (!response.ok) {
+                            console.error(`HTTP error! status: ${response.status} for URL ${url}`);
+                            return response.json().then(errData => {
+                                throw new Error(errData.message || `HTTP error ${response.status}`);
+                            });
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        console.log(`${method} ${url} response:`, data);
+                        return data;
+                    })
+                    .catch(error => {
+                        console.error(`Error with ${method} ${url}:`, error);
+                        if (url.endsWith('/status')) {
+                             currentSongEl.textContent = 'Error';
+                             playerStatusEl.textContent = 'Error fetching status';
+                        }
+                        throw error;
+                    });
+            }
+
+            function playSong() {
+                fetchData('/play', 'POST', {})
+                    .then(updateStatus).catch(err => console.error("Play song error:", err));
+            }
+
+            function pauseSong() { fetchData('/pause', 'POST').then(updateStatus).catch(err => console.error("Pause song error:", err)); }
+            function resumeSong() { fetchData('/resume', 'POST').then(updateStatus).catch(err => console.error("Resume song error:", err)); }
+            function stopSong() { fetchData('/stop', 'POST').then(updateStatus).catch(err => console.error("Stop song error:", err)); }
+            function nextSong() { fetchData('/next', 'POST').then(updateStatus).catch(err => console.error("Next song error:", err)); }
+            function prevSong() { fetchData('/prev', 'POST').then(updateStatus).catch(err => console.error("Prev song error:", err)); }
+
+            function playSongFromQueueOrLib(filePath) {
+                fetchData('/play', 'POST', { file_path: filePath })
+                    .then(updateStatus).catch(err => console.error("Play specific song error:", err));
+            }
+
+            function addSongToQueue(filePath) {
+                 const path = filePath || songPathInput.value.trim();
+                if (path) {
+                    fetchData('/queue/add', 'POST', { file_path: path })
+                        .then(() => {
+                            if (!filePath) songPathInput.value = '';
+                            updateStatus();
+                        })
+                        .catch(err => {
+                            alert(`Error adding song: ${err.message || 'Unknown error'}`);
+                            updateStatus();
+                        });
+                } else if (!filePath) {
+                    alert('Please enter a song path.');
+                }
+            }
+
+            function removeSongFromQueue(index) {
+                fetchData('/queue/remove', 'POST', { index: index })
+                    .then(updateStatus).catch(err => console.error("Remove song error:", err));
+            }
+
+            function clearQueue() {
+                fetchData('/queue/clear', 'POST')
+                    .then(updateStatus).catch(err => console.error("Clear queue error:", err));
+            }
+
+            // --- New Shuffle Functions ---
+            function shuffleQueue() {
+                fetchData('/queue/shuffle', 'POST')
+                    .then(updateStatus)
+                    .catch(err => {
+                        alert(`Error shuffling queue: ${err.message || 'Unknown error'}`);
+                        updateStatus(); // Refresh UI even on error
+                    });
+            }
+
+            function loadLibraryShuffled() {
+                fetchData('/queue/load_library_shuffled', 'POST')
+                    .then(updateStatus)
+                    .catch(err => {
+                        alert(`Error loading library shuffled: ${err.message || 'Unknown error'}`);
+                        updateStatus(); // Refresh UI
+                    });
+            }
+            // --- End New Shuffle Functions ---
+
+            function updateStatus() {
+                fetchData('/status')
+                    .then(data => {
+                        currentSongEl.textContent = data.current_song || 'N/A';
+                        playerStatusEl.textContent = data.status || 'Idle';
+                        librarySizeDisplayEl.textContent = data.library_size !== undefined ? data.library_size : 'N/A';
+                        queueLengthDisplayEl.textContent = data.queue ? data.queue.length : '0';
+                        renderQueue(data.queue || [], data.currentIndex !== undefined ? data.currentIndex : -1);
+                    })
+                    .catch(err => console.error("Update status fetch error:", err));
+            }
+
+            function renderQueue(queue, currentIndex) {
+                songQueueListEl.innerHTML = '';
+                if (!queue || queue.length === 0) {
+                    const li = document.createElement('li');
+                    li.textContent = 'Queue is empty.';
+                    songQueueListEl.appendChild(li);
+                    return;
+                }
+                queue.forEach((songPath, index) => {
+                    const li = document.createElement('li');
+                    const songText = document.createElement('span');
+                    songText.textContent = songPath.split('/').pop() || songPath;
+                    songText.title = songPath;
+                    songText.addEventListener('click', () => playSongFromQueueOrLib(songPath));
+                    if (index === currentIndex) li.classList.add('current-song-in-queue');
+                    const removeBtn = document.createElement('button');
+                    removeBtn.textContent = 'Remove';
+                    removeBtn.classList.add('remove-song-btn');
+                    removeBtn.addEventListener('click', (e) => { e.stopPropagation(); removeSongFromQueue(index); });
+                    li.appendChild(songText);
+                    li.appendChild(removeBtn);
+                    songQueueListEl.appendChild(li);
+                });
+            }
+
+            function fetchAndRenderLibrary() {
+                fetchData('/library')
+                    .then(data => {
+                        currentLibrary = data.library || [];
+                        libraryListEl.innerHTML = '';
+                        if (currentLibrary.length === 0) {
+                            const li = document.createElement('li');
+                            li.textContent = 'Music library is empty or not scanned.';
+                            libraryListEl.appendChild(li);
+                            return;
+                        }
+                        currentLibrary.forEach(filePath => {
+                            const li = document.createElement('li');
+                            li.textContent = filePath.split('/').pop() || filePath;
+                            li.title = filePath;
+                            li.addEventListener('click', () => addSongToQueue(filePath));
+                            libraryListEl.appendChild(li);
+                        });
+                    })
+                    .catch(err => {
+                        console.error("Fetch library error:", err);
+                        libraryListEl.innerHTML = '<li>Error loading library.</li>';
+                    });
+            }
+
+            function addAllLibraryToQueue() {
+                if (currentLibrary.length > 0) {
+                    fetchData('/queue/add', 'POST', { file_paths: currentLibrary })
+                        .then(updateStatus)
+                        .catch(err => {
+                             alert(`Error adding all library songs: ${err.message || 'Unknown error'}`);
+                             updateStatus();
+                        });
+                } else {
+                    alert('Library is empty or not loaded. Try scanning first if applicable.');
+                }
+            }
+
+            // --- Event Listeners ---
+            playBtn.addEventListener('click', playSong);
+            pauseBtn.addEventListener('click', pauseSong);
+            resumeBtn.addEventListener('click', resumeSong);
+            stopBtn.addEventListener('click', stopSong);
+            nextBtn.addEventListener('click', nextSong);
+            prevBtn.addEventListener('click', prevSong);
+            addSongBtn.addEventListener('click', () => addSongToQueue(null));
+            clearQueueBtn.addEventListener('click', clearQueue);
+            addAllToQueueBtn.addEventListener('click', addAllLibraryToQueue);
+            shuffleQueueBtn.addEventListener('click', shuffleQueue); // New
+            loadLibraryShuffledBtn.addEventListener('click', loadLibraryShuffled); // New
+
+            // Initial data load
+            updateStatus();
+            fetchAndRenderLibrary();
+
+            // Periodic status update
+            setInterval(updateStatus, 3000);
+        });
+    </script>
+</body>
+</html>

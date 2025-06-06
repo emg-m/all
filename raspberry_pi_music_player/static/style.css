@@ -1,0 +1,142 @@
+body {
+    font-family: sans-serif;
+    margin: 20px;
+    background-color: #f4f4f4;
+    color: #333;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+h1 {
+    text-align: center;
+    color: #005f73;
+}
+
+#main-container {
+    display: flex;
+    gap: 30px;
+    width: 100%;
+    max-width: 1000px;
+    justify-content: space-around;
+}
+
+#player-section, #queue-section {
+    background-color: #fff;
+    padding: 20px;
+    border-radius: 8px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    width: 45%;
+}
+
+#library-section { /* New section for library */
+    background-color: #fff;
+    padding: 20px;
+    border-radius: 8px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    width: 90%; /* Could be wider if it's a new row, or adjust flex layout */
+    margin-top: 20px; /* Add margin if it's below others */
+}
+
+#player-controls button, #queue-management button, #library-section button { /* Added #library-section button */
+    background-color: #007bff;
+    color: white;
+    border: none;
+    padding: 10px 15px; /* Adjusted padding */
+    margin: 5px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 14px; /* Adjusted font size */
+}
+
+#player-controls button:hover, #queue-management button:hover {
+    background-color: #0056b3;
+}
+
+#status-display h3, #queue-section h2, #library-section h2 { /* Changed h2 to h3 for status, added library */
+    color: #005f73;
+    margin-top: 0;
+    text-align: center;
+}
+
+#status-display p {
+    font-size: 16px; /* Adjusted font size */
+    line-height: 1.5;
+}
+
+#status-display span {
+    font-weight: normal;
+    color: #555;
+}
+
+#song-path-input {
+    padding: 8px;
+    margin-right: 5px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    width: calc(100% - 120px); /* Adjust based on button width */
+}
+
+#queue-container {
+    margin-top: 15px;
+    max-height: 300px;
+    overflow-y: auto;
+    border: 1px solid #eee;
+    padding: 10px;
+}
+
+#song-queue-list {
+    list-style-type: decimal;
+    padding-left: 20px;
+}
+
+#library-list { /* Styling for the library list UL */
+    list-style-type: none; /* No bullets */
+    padding-left: 0;
+    max-height: 300px; /* Same as queue */
+    overflow-y: auto;
+    border: 1px solid #eee;
+    padding: 10px;
+}
+
+#song-queue-list li, #library-list li { /* Apply common LI styling */
+    padding: 8px;
+    border-bottom: 1px solid #f0f0f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+}
+
+#song-queue-list li:last-child, #library-list li:last-child {
+    border-bottom: none;
+}
+
+#song-queue-list li:hover {
+    background-color: #e9ecef;
+}
+
+#library-list li:hover { /* Specific hover for library items if needed, or keep common */
+    background-color: #f8f9fa; /* Lighter hover for library */
+}
+
+#song-queue-list li.current-song-in-queue {
+    font-weight: bold;
+    color: #005f73;
+    background-color: #cfe7fa;
+}
+
+#song-queue-list .remove-song-btn {
+    background-color: #dc3545;
+    color: white;
+    border: none;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    margin-left: 10px;
+}
+
+#song-queue-list .remove-song-btn:hover {
+    background-color: #c82333;
+}
