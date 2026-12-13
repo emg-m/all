@@ -72,13 +72,13 @@ export const MAIN = [
     setup: g => { const h = g.city.landmarks.home; g.player.teleport(h.x, h.z, 0); const m = g.city.landmarks.market; for (let i = 0; i < 3; i++) g.mission.spawned.push(g.police.spawnOfficer({ x: m.x0 + 4 + i * 10, z: m.z0 + 6, role: 'patrol', loop: g.city.patrolLoops.find(L => L.length === 4 && L[0].x === m.x0 + 1) || null })); },
     steps: g => {
       const m = g.city.landmarks.market; const items = [['חלות', -12, -8], ['יין', 10, -14], ['דגים', -14, 12], ['פירות', 12, 10]];
-      return [{ text: 'אסוף מצרכים לשבת בדוכנים בשוק', items: items.map(([n, dx, dz]) => ({ name: n, x: m.x + dx, z: m.z + dz, got: false })),
-        enter: (g2, s) => { s.beacons = s.items.map(it => { const b = makeBeacon(g2.scene, 0x7ad3ff); b.position.set(it.x, 0.2, it.z); return b; }); g2.ui.tip('בתוך המון של אנשים קשה מאוד לראות אותך. בשוק יש הרבה קונים.'); },
+      return [{ text: 'אסוף מצרכים לשבת בדוכנים בשוק',
+        enter: (g2, s) => { s.items = items.map(([n, dx, dz]) => ({ name: n, x: m.x + dx, z: m.z + dz, got: false })); s.beacons = s.items.map(it => { const b = makeBeacon(g2.scene, 0x7ad3ff); b.position.set(it.x, 0.2, it.z); return b; }); g2.ui.tip('בתוך המון של אנשים קשה מאוד לראות אותך. בשוק יש הרבה קונים.'); },
         progress: s => `${s.items.filter(i => i.got).length}/${s.items.length}`,
         markers: s => s.items.filter(i => !i.got),
         interacts: s => s.items.filter(i => !i.got).map(i => ({ x: i.x, z: i.z, label: 'לקנות ' + i.name, radius: 2.4, item: i })),
         onInteract: (g2, s, it) => { it.item.got = true; g2.audio.ui('pickup'); g2.ui.toast('✔ ' + it.item.name); const b = s.beacons[s.items.indexOf(it.item)]; g2.scene.remove(b); },
-        update: (g2, dt, s) => s.items.every(i => i.got), exit: (g2, s) => s.beacons.forEach(b => g2.scene.remove(b)) },
+        update: (g2, dt, s) => s.items.every(i => i.got), exit: (g2, s) => s.beacons?.forEach(b => g2.scene.remove(b)) },
         { ...goto('חזור הביתה בלי שיעקבו אחריך (0 כוכבים)', g2 => g2.city.landmarks.home.door, 3, { noStars: true }) }];
     },
     outro: [d('אבא', 'כל הכבוד, יוסי! הכול פה. ועוד בלי שאף אחד הלך אחריך.'), d(H, 'למדתי משהו היום: בשוק אתה פשוט עוד אחד מאלף.')] },

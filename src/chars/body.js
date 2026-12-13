@@ -7,34 +7,34 @@ export const HIP_Y = 0.92, THIGH = 0.45, SHIN = 0.44, UARM = 0.3, FARM = 0.27;
 
 const ni = g => (g.index ? g.toNonIndexed() : g);
 const merge = a => { const g = mergeGeometries(a.map(ni)); g.computeBoundingSphere(); return g; };
-function capsule(r, len, seg = 8) { const g = new THREE.CapsuleGeometry(r, Math.max(0.01, len - 2 * r), 4, seg); g.translate(0, -len / 2, 0); return g; }
+function capsule(r, len, seg = 8, cap = 3) { const g = new THREE.CapsuleGeometry(r, Math.max(0.01, len - 2 * r), cap, seg); g.translate(0, -len / 2, 0); return g; }
 
 // ---- geometries (hi = more segments for the player) ----
 export function makePartGeometries(hi = false) {
   const s = hi ? 2 : 1; const G = {};
   // long frock-like jacket torso, from y=-0.3 to 0.56 (relative to pelvis)
   const prof = [[0.0, -0.33], [0.215, -0.33], [0.2, -0.1], [0.175, 0.05], [0.18, 0.25], [0.215, 0.45], [0.2, 0.52], [0.09, 0.57], [0.0, 0.58]].map(([r, y]) => new THREE.Vector2(r, y));
-  const torso = new THREE.LatheGeometry(prof, 10 * s); torso.scale(1, 1, 0.68); G.torso = torso;
+  const torso = new THREE.LatheGeometry(prof, hi ? 16 : 8); torso.scale(1, 1, 0.68); G.torso = torso;
   // shirt V + collar
   const shirt = new THREE.CylinderGeometry(0.0, 0.085, 0.24, 3 * s + 1, 1); shirt.rotateZ(Math.PI); shirt.scale(1, 1, 0.35); shirt.translate(0, 0.42, 0.125);
   const collar = new THREE.CylinderGeometry(0.062, 0.07, 0.05, 8 * s); collar.translate(0, 0.575, 0.0);
   G.shirt = merge([shirt, collar]);
-  const head = new THREE.SphereGeometry(0.105, 12 * s, 9 * s); head.scale(0.92, 1.12, 1.0); head.translate(0, 0.12, 0.005);
+  const head = new THREE.SphereGeometry(0.105, hi ? 20 : 9, hi ? 14 : 7); head.scale(0.92, 1.12, 1.0); head.translate(0, 0.12, 0.005);
   const nose = new THREE.ConeGeometry(0.02, 0.05, 5); nose.rotateX(Math.PI / 2); nose.translate(0, 0.11, 0.105);
   const ears = [-1, 1].map(k => { const e = new THREE.SphereGeometry(0.025, 5, 4); e.scale(0.5, 1, 0.8); e.translate(k * 0.098, 0.11, 0); return e; });
   const neck = new THREE.CylinderGeometry(0.045, 0.05, 0.08, 8); neck.translate(0, 0.0, 0);
   G.head = merge([head, nose, ...ears, neck]);
-  const beard = new THREE.SphereGeometry(0.085, 10 * s, 6 * s, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.65); beard.scale(1.05, 1.35, 0.85); beard.translate(0, 0.085, 0.03);
+  const beard = new THREE.SphereGeometry(0.085, hi ? 14 : 7, hi ? 8 : 4, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.65); beard.scale(1.05, 1.35, 0.85); beard.translate(0, 0.085, 0.03);
   const peyL = new THREE.CylinderGeometry(0.012, 0.008, 0.13, 5); peyL.translate(-0.093, 0.04, 0.025);
   const peyR = peyL.clone(); peyR.translate(0.186, 0, 0);
-  const hair = new THREE.SphereGeometry(0.108, 10 * s, 6 * s, 0, Math.PI * 2, 0, Math.PI * 0.42); hair.scale(0.95, 1.1, 1.03); hair.translate(0, 0.13, -0.005);
+  const hair = new THREE.SphereGeometry(0.108, hi ? 14 : 7, hi ? 6 : 3, 0, Math.PI * 2, 0, Math.PI * 0.42); hair.scale(0.95, 1.1, 1.03); hair.translate(0, 0.13, -0.005);
   G.beard = merge([beard, peyL, peyR]);
   G.hair = hair;
-  const crown = new THREE.CylinderGeometry(0.098, 0.106, 0.15, 14 * s); crown.scale(1, 1, 1.1); crown.translate(0, 0.27, -0.005);
+  const crown = new THREE.CylinderGeometry(0.098, 0.106, 0.15, hi ? 20 : 9); crown.scale(1, 1, 1.1); crown.translate(0, 0.27, -0.005);
   const dent = new THREE.BoxGeometry(0.03, 0.02, 0.17); dent.translate(0, 0.35, -0.005);
   G.hatCrown = merge([crown, dent]);
-  const brim = new THREE.CylinderGeometry(0.185, 0.19, 0.014, 18 * s); brim.scale(1, 1, 1.08); brim.translate(0, 0.198, 0);
-  const band = new THREE.CylinderGeometry(0.108, 0.108, 0.03, 14 * s); band.scale(1, 1, 1.1); band.translate(0, 0.214, -0.005);
+  const brim = new THREE.CylinderGeometry(0.185, 0.19, 0.014, hi ? 24 : 10); brim.scale(1, 1, 1.08); brim.translate(0, 0.198, 0);
+  const band = new THREE.CylinderGeometry(0.108, 0.108, 0.03, hi ? 20 : 9); band.scale(1, 1, 1.1); band.translate(0, 0.214, -0.005);
   G.hatBrim = merge([brim, band]);
   const beret = new THREE.SphereGeometry(0.125, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5); beret.scale(1.05, 0.42, 1.05); beret.rotateZ(-0.25); beret.translate(-0.025, 0.2, 0);
   G.beret = beret;
@@ -42,11 +42,11 @@ export function makePartGeometries(hi = false) {
   const bridge = new THREE.BoxGeometry(0.025, 0.005, 0.005); bridge.translate(0, 0.135, 0.104);
   const arms = [-1, 1].map(k => { const b = new THREE.BoxGeometry(0.005, 0.005, 0.1); b.translate(k * 0.072, 0.135, 0.055); return b; });
   G.glasses = merge([lens(-1), lens(1), bridge, ...arms]);
-  G.upperArm = capsule(0.058, UARM, 7 * s);
-  G.forearm = capsule(0.05, FARM, 7 * s);
+  G.upperArm = capsule(0.058, UARM, hi ? 12 : 6, hi ? 4 : 2);
+  G.forearm = capsule(0.05, FARM, hi ? 12 : 6, hi ? 4 : 2);
   const hand = new THREE.SphereGeometry(0.045, 7, 5); hand.scale(0.8, 1.15, 0.55); hand.translate(0, -0.035, 0); G.hand = hand;
-  G.thigh = capsule(0.078, THIGH, 7 * s);
-  G.shin = capsule(0.063, SHIN, 7 * s);
+  G.thigh = capsule(0.078, THIGH, hi ? 12 : 6, hi ? 4 : 2);
+  G.shin = capsule(0.063, SHIN, hi ? 12 : 6, hi ? 4 : 2);
   const shoe = new THREE.BoxGeometry(0.1, 0.07, 0.25); shoe.translate(0, -0.035, 0.045); G.shoe = merge([shoe]);
   const armband = new THREE.CylinderGeometry(0.062, 0.062, 0.08, 10, 1, true); armband.translate(0, -0.1, 0); G.armband = armband;
   const belt = new THREE.CylinderGeometry(0.19, 0.19, 0.05, 12); belt.scale(1, 1, 0.7); belt.translate(0, 0.02, 0); G.belt = belt;
@@ -192,47 +192,56 @@ function chain(out, parent, tx, ty, tz, ax, ay = 0, az = 0) {
 }
 const _eul = new THREE.Euler();
 
+const SMALL = new Set(['glasses', 'shirt', 'tzitzit', 'handL', 'handR', 'armband', 'belt', 'beard', 'hair', 'shoeL', 'shoeR']);
 export class Crowd {
   constructor(scene, capacity, kind = 'civ', geos, mats) {
-    this.capacity = capacity; this.kind = kind; this.agents = new Array(capacity).fill(null); this.free = []; for (let i = capacity - 1; i >= 0; i--) this.free.push(i);
-    this.meshes = {}; this.pose = makePose(); this.frame = 0;
+    this.capacity = capacity; this.kind = kind; this.agents = []; this.pose = makePose(); this.frame = 0;
+    this.meshes = {};
     const want = kind === 'police' ? ['torso', 'shirt', 'belt', 'head', 'hair', 'beard', 'beret', 'glasses', 'uArmL', 'uArmR', 'armband', 'fArmL', 'fArmR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'shoeL', 'shoeR']
       : ['torso', 'shirt', 'head', 'hair', 'beard', 'hatCrown', 'hatBrim', 'glasses', 'uArmL', 'uArmR', 'fArmL', 'fArmR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'shoeL', 'shoeR', 'tzitzit'];
     this.parts = PARTS.filter(p => want.includes(p[0]));
+    this.partIndex = {}; this.parts.forEach((p, i) => (this.partIndex[p[0]] = i));
     for (const [name, gk, , mk, ck] of this.parts) {
       const im = new THREE.InstancedMesh(geos[gk], mats[mk], capacity); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      im.castShadow = !['glasses', 'shirt', 'armband', 'tzitzit', 'hair'].includes(name); im.receiveShadow = true; im.frustumCulled = false;
-      if (ck) { const c = new THREE.Color(1, 1, 1); for (let i = 0; i < capacity; i++) im.setColorAt(i, c); }
-      for (let i = 0; i < capacity; i++) im.setMatrixAt(i, ZERO);
+      im.castShadow = ['torso', 'head', 'thighL', 'thighR', 'shinL', 'shinR', 'hatBrim', 'hatCrown', 'beret', 'uArmL', 'uArmR'].includes(name); im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
+      if (ck) { im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); }
       scene.add(im); this.meshes[name] = im;
     }
-    this._c = new THREE.Color();
+    this.meshList = this.parts.map(p => this.meshes[p[0]]);
   }
   add(agent) {
-    if (!this.free.length) return -1; const i = this.free.pop(); this.agents[i] = agent; agent.slot = i; agent.anim = agent.anim || { phase: Math.random() * 6, speed: 0, crouch: 0, sit: 0, cheer: 0, t: 0, seed: Math.random() * 6 };
-    const o = agent.outfit;
-    for (const [name, , , , ck] of this.parts) { if (!ck) continue; this._c.setHex(o[ck] ?? 0xffffff); this.meshes[name].setColorAt(i, this._c); this.meshes[name].instanceColor.needsUpdate = true; }
-    return i;
+    if (this.agents.length >= this.capacity) return -1;
+    agent.slot = this.agents.length; this.agents.push(agent);
+    agent.anim = agent.anim || { phase: Math.random() * 6, speed: 0, crouch: 0, sit: 0, cheer: 0, t: 0, seed: Math.random() * 6 };
+    this.setColors(agent); agent.cache = new Float32Array(this.parts.length * 16); agent.cacheMask = 0; agent.cacheValid = false;
+    return agent.slot;
   }
-  remove(agent) { if (agent.slot === undefined || agent.slot < 0) return; const i = agent.slot; this.agents[i] = null; this.free.push(i); agent.slot = -1; for (const m of Object.values(this.meshes)) { m.setMatrixAt(i, ZERO); m.instanceMatrix.needsUpdate = true; } }
-  count() { return this.capacity - this.free.length; }
+  setColors(agent) { const o = agent.outfit; agent.cols = this.parts.map(p => (p[4] ? new THREE.Color(o[p[4]] ?? 0xffffff) : null)); }
+  remove(agent) { const i = this.agents.indexOf(agent); if (i < 0) return; this.agents.splice(i, 1); agent.slot = -1; }
+  count() { return this.agents.length; }
 
   update(cam, dt, detailDist = 80, maxDist = 170) {
     this.frame++;
-    const P = this.pose; const md2 = maxDist * maxDist, dd2 = detailDist * detailDist;
-    for (let i = 0; i < this.capacity; i++) {
-      const a = this.agents[i]; if (!a) continue;
+    const P = this.pose; const md2 = maxDist * maxDist, dd2 = detailDist * detailDist; const sd2 = Math.min(dd2, 45 * 45);
+    const meshes = this.meshList; const counts = this._counts || (this._counts = new Int32Array(meshes.length)); counts.fill(0);
+    const nP = this.parts.length;
+    for (let i = 0; i < this.agents.length; i++) {
+      const a = this.agents[i];
       const d2 = (a.x - cam.x) ** 2 + (a.z - cam.z) ** 2;
-      if (d2 > md2 || a.hidden) { if (!a._hid) { for (const m of Object.values(this.meshes)) m.setMatrixAt(i, ZERO); a._hid = true; } continue; }
-      if (d2 > dd2 && ((this.frame + i) % 3) !== 0 && !a._hid) continue; // far: update every 3rd frame
-      a._hid = false;
-      a.anim.t += dt; computePose(a.anim, P);
-      this.writeMatrices(i, a, P);
+      if (d2 > md2 || a.hidden) { a.cacheValid = false; continue; }
+      if (!a.cacheValid || d2 < dd2 || ((this.frame + i) % 3) === 0) { a.anim.t += dt; computePose(a.anim, P); this.computeMatrices(a, P); }
+      const far = d2 > sd2; const sh = a.outfit.show;
+      for (let k = 0; k < nP; k++) {
+        const name = this.parts[k][0]; if (far && SMALL.has(name)) continue; if (!partVisible(name, sh)) continue;
+        const m = meshes[k]; const c = counts[k]++;
+        m.instanceMatrix.array.set(a.cache.subarray(k * 16, k * 16 + 16), c * 16);
+        const col = a.cols[k]; if (col) { const arr = m.instanceColor.array; arr[c * 3] = col.r; arr[c * 3 + 1] = col.g; arr[c * 3 + 2] = col.b; }
+      }
     }
-    for (const m of Object.values(this.meshes)) m.instanceMatrix.needsUpdate = true;
+    for (let k = 0; k < meshes.length; k++) { const m = meshes[k]; m.count = counts[k]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
 
-  writeMatrices(i, a, P) {
+  computeMatrices(a, P) {
     const s = a.scale || 1;
     _B.makeRotationY(a.yaw); _B.setPosition(a.x, a.y, a.z); if (s !== 1) { _T.makeScale(s, s, s); _B.multiply(_T); }
     chain(J_.pelvis, _B, 0, P.pelvisY + P.bob, 0, 0);
@@ -244,10 +253,8 @@ export class Crowd {
     chain(J_.hipL, J_.pelvis, -0.095, 0, 0, -P.hipL); chain(J_.hipR, J_.pelvis, 0.095, 0, 0, -P.hipR);
     chain(J_.knL, J_.hipL, 0, -THIGH, 0, P.knL); chain(J_.knR, J_.hipR, 0, -THIGH, 0, P.knR);
     chain(J_.anL, J_.knL, 0, -SHIN, 0, -Math.max(0, P.knL - P.hipL) * 0.3); chain(J_.anR, J_.knR, 0, -SHIN, 0, -Math.max(0, P.knR - P.hipR) * 0.3);
-    const sh = a.outfit.show;
-    for (const [name, , joint] of this.parts) {
-      const m = this.meshes[name];
-      m.setMatrixAt(i, partVisible(name, sh) ? J_[joint] : ZERO);
-    }
+    const c = a.cache;
+    for (let k = 0; k < this.parts.length; k++) c.set(J_[this.parts[k][2]].elements, k * 16);
+    a.cacheValid = true;
   }
 }

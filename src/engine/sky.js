@@ -11,7 +11,7 @@ export class Environment {
     this.scene = scene;
     this.sky = new Sky(); this.sky.scale.setScalar(1000); this.sky.frustumCulled = false;
     const u = this.sky.material.uniforms;
-    u.turbidity.value = 6; u.rayleigh.value = 1.6; u.mieCoefficient.value = 0.005; u.mieDirectionalG.value = 0.8;
+    u.turbidity.value = 6; u.rayleigh.value = 1.6; u.mieCoefficient.value = 0.0028; u.mieDirectionalG.value = 0.78;
     scene.add(this.sky);
 
     // night sky dome with stars
@@ -31,7 +31,7 @@ export class Environment {
     this.time = 9; // hours
     this.night = 0; this.sunDir = new THREE.Vector3(0, 1, 0);
     this.shadowRange = 80; this.shadowRes = 2048;
-    this._fogColor = new THREE.Color(); this._dayFog = new THREE.Color(0xcad6e2); this._duskFog = new THREE.Color(0xd59a72); this._nightFog = new THREE.Color(0x0b1220);
+    this._fogColor = new THREE.Color(); this._dayFog = new THREE.Color(0xb3c3d6); this._duskFog = new THREE.Color(0xd59a72); this._nightFog = new THREE.Color(0x0b1220);
     this.fogDensity = 0.006;
   }
 
@@ -58,7 +58,7 @@ export class Environment {
 
     this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
     this.sky.material.uniforms.rayleigh.value = lerp(1.2, 3.2, dusk);
-    this.sky.material.uniforms.turbidity.value = lerp(5, 9, dusk);
+    this.sky.material.uniforms.turbidity.value = lerp(3.2, 8, dusk);
     this.sky.visible = this.night < 0.995;
 
     // moon opposite to sun
@@ -94,5 +94,5 @@ export class Environment {
     this.sun.castShadow = this.sun.intensity > 0.05;
   }
 
-  exposure() { return lerp(0.95, 1.35, this.night); }
+  exposure() { return lerp(0.88, 1.2, this.night); }
 }

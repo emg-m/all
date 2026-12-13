@@ -754,10 +754,10 @@ export class City {
   }
 
   setNight(night, focus, maxLights) {
-    for (const m of this.nightMats) m.emissiveIntensity = night * (m === this.M.shop ? 1.4 : m === this.M.glassHall ? 1.2 : 1.6);
+    for (const m of this.nightMats) m.emissiveIntensity = night * (m === this.M.shop ? 0.65 : m === this.M.glassHall ? 0.9 : 0.6);
     this.M.lampHead.emissiveIntensity = night * 6; this.M.bulb.emissiveIntensity = night * 8;
     this.M.lightPool.opacity = night * 0.55;
-    if (this.signs) for (const s of this.signs) s.material.emissiveIntensity = 0.05 + night * 0.7;
+    if (this.signs) for (const s of this.signs) s.material.emissiveIntensity = 0.05 + night * 0.32;
     // assign point lights to nearest lamps
     if (night < 0.05) { for (const pl of this.pointLights) pl.visible = false; return; }
     const arr = this._lampSort || (this._lampSort = []); arr.length = 0;

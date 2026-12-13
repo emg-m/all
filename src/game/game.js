@@ -360,6 +360,9 @@ export class Game {
     let sir = 0; for (const j of this.police.jeeps) if (j.sirens) sir = Math.max(sir, 1 - j.pos.distanceTo(cam) / 160); this.sirenLevel = Math.max(0, sir);
   }
 
+  // test helper: advance simulation without rendering
+  fastForward(sec, dt = 1 / 30) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) { this.state.time += dt; this.simulate(dt, true, false); this.rig.update(dt, { lookDelta: () => ({ dx: 0, dy: 0 }), wheel: 0, moveAxis: () => ({ x: 0, y: 0 }), down: () => false }, this.player); this.nav.budget = 0; } }
+
   tryProtest() {
     if (!this.state.protestUnlocked) { this.ui.toast('עדיין לא הצטרפת לקבוצת "צבע שחור"…', 'warn'); return; }
     const m = this.mission; const st = m && m.steps[m.stepIdx];

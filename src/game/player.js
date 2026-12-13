@@ -30,7 +30,7 @@ export class Player {
     this.char = new Character(this.geos, this.mats, PLAYER_OUTFITS[key]); this.scene.add(this.char.root);
     this.char.root.position.copy(this.pos);
   }
-  teleport(x, z, yaw = 0, y = null) { this.pos.set(x, y ?? this.city.groundAt(x, z, 100), z); this.vel.set(0, 0, 0); this.yaw = yaw; this.hidden = null; this.ladder = null; this.mantle = null; this.char.root.visible = true; }
+  teleport(x, z, yaw = 0, y = null) { this.pos.set(x, y ?? this.city.groundAt(x, z, 1), z); this.vel.set(0, 0, 0); this.yaw = yaw; this.hidden = null; this.ladder = null; this.mantle = null; this.char.root.visible = true; }
 
   // returns nearest interactable built-in (ladder / hide spot)
   nearestBuiltin() {
