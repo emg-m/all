@@ -86,15 +86,15 @@ function plasterBase(w, h, seed, tint = [226, 218, 200], peel = 0.5) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y * w + x) * 4;
     const n = N.fbm(x / 40, y / 40, 5); const fine = N.noise(x / 2, y / 2);
-    const p = N.fbm(x / 70 + 10, y / 50, 4);
+    const p = N.fbm(x / 140 + 10, y / 110, 5);
     const streak = clamp(N.fbm(x / 8, y / 120 + 5, 3) - 0.5, 0, 1) * 0.5;
     let r, g, b, hh;
-    if (p > 0.72 - peel * 0.06 && p < 0.95) { // peeled: show concrete/brick under
+    if (p > 0.7 - peel * 0.05 && p < 0.95) { // peeled: show concrete/brick under
       const brick = ((Math.floor(y / 14) + (Math.floor(x / 30 + (Math.floor(y / 14) % 2) * 0.5))) % 2) * 0.05;
       const t = 0.55 + n * 0.25 + brick; r = 165 * t + 20; g = 150 * t + 10; b = 135 * t; hh = 0.2 + fine * 0.1;
     } else {
       const t = 0.86 + n * 0.2 + fine * 0.04 - streak * 0.4; r = tint[0] * t; g = tint[1] * t; b = tint[2] * t; hh = 0.65 + n * 0.25 + fine * 0.08;
-      if (p > 0.69 - peel * 0.06) { hh += 0.15; r *= 0.9; g *= 0.9; b *= 0.88; } // raised edge of peel
+      if (p > 0.68 - peel * 0.05) { hh += 0.15; r *= 0.9; g *= 0.9; b *= 0.88; } // raised edge of peel
     }
     cd[i] = r; cd[i + 1] = g; cd[i + 2] = b; cd[i + 3] = 255; hd[i] = hd[i + 1] = hd[i + 2] = clamp(hh, 0, 1) * 255; hd[i + 3] = 255;
   }
@@ -218,7 +218,7 @@ export function makeAsphalt(seed, lines = true) {
   pixels(c, (x, y, o) => {
     const n = N.fbm(x / 20, y / 20, 4), f = N.noise(x * 0.9, y * 0.9), p = N.fbm(x / 90 + 7, y / 90, 3);
     const t = 0.32 + n * 0.12 + f * 0.1 + (p > 0.6 ? 0.05 : 0);
-    o[0] = 92 * t + 18; o[1] = 92 * t + 18; o[2] = 96 * t + 20;
+    o[0] = 70 * t + 14; o[1] = 72 * t + 15; o[2] = 78 * t + 18;
   });
   const ctx = c.getContext('2d');
   // cracks

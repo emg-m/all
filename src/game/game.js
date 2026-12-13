@@ -1,0 +1,417 @@
+// Game orchestrator: world systems, modes (menu/play/pause/arrest), missions runner, saving
+import * as THREE from 'three';
+import { Renderer } from '../engine/renderer.js';
+import { Environment } from '../engine/sky.js';
+import { Input } from '../engine/input.js';
+import { Audio } from '../engine/audio.js';
+import { City, ROADS, LANDMARK_NAMES } from '../world/city.js';
+import { Nav } from '../world/nav.js';
+import { Traffic } from '../world/traffic.js';
+import { makePartGeometries, partMaterials } from '../chars/body.js';
+import { Player } from './player.js';
+import { CameraRig, CAM_MODES } from './camera.js';
+import { People } from './people.js';
+import { Police } from './police.js';
+import { Wanted } from './wanted.js';
+import { Protest } from './protest.js';
+import { MAIN, SIDE } from './missions.js';
+import { UI } from '../ui/ui.js';
+import { clamp } from '../engine/util.js';
+
+const SAVE_KEY = 'habachur-save-v1', SET_KEY = 'habachur-settings-v1';
+const tick = () => new Promise(r => setTimeout(r, 0));
+const DISGUISES = ['disguise1', 'disguise2', 'disguise3'];
+
+export class Game {
+  async boot(progress) {
+    this.settings = Object.assign({ quality: 'medium', sens: 1, invertY: false, master: 0.8, music: 0.55, sfx: 0.9, camera: 'third', fps: false }, JSON.parse(localStorage.getItem(SET_KEY) || '{}'));
+    const q = new URLSearchParams(location.search); if (q.get('q')) this.settings.quality = q.get('q');
+    progress(0.05, 'מכינים את המנוע…'); await tick();
+    this.R = new Renderer(document.getElementById('app'));
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 400);
+    const pv = new THREE.Vector3(); this.camera.userData.project = (x, y, z) => pv.set(x, y, z).project(this.camera);
+    this.env = new Environment(this.scene);
+    progress(0.1, 'מציירים אבן ירושלמית וטיח…'); await tick();
+    this.city = new City(this.scene, (f) => progress(f, 'בונים את השכונה…')); this.city.build();
+    progress(0.72, 'מסמנים רחובות וסמטאות…'); await tick();
+    this.nav = new Nav(this.city);
+    this.traffic = new Traffic(this.scene, this.city);
+    progress(0.78, 'מלבישים את תושבי השכונה…'); await tick();
+    const geos = makePartGeometries(false), mats = partMaterials();
+    this.people = new People(this.scene, this.city, this.nav, geos, mats, 720);
+    this.police = new Police(this.scene, this.city, this.nav, this.traffic, this.people, geos, mats);
+    this.wanted = new Wanted(this.police);
+    this.protest = new Protest(this.people, this.police, this.city, this.nav);
+    this.input = new Input(this.R.renderer.domElement);
+    this.player = new Player(this.scene, this.city, this.input);
+    this.rig = new CameraRig(this.camera, this.city);
+    this.audio = new Audio();
+    this.ui = new UI(document.getElementById('ui'));
+    progress(0.86, 'מפזרים אנשים ברחובות…'); await tick();
+    this.populate();
+    this.R.setup(this.scene, this.camera);
+    this.applySettings(this.settings, true);
+    this.bindUI(); this.bindEvents();
+    this.state = { mode: 'menu', hours: 9.5, rep: 0, mainIndex: 0, sideDone: {}, protestUnlocked: false, time: 0 };
+    this.mission = null; this.side = null; this.susT = 0; this.disguiseCD = 0; this.saveT = 0; this.freeRoam = true;
+    const h = this.city.landmarks.home; this.player.teleport(h.x, h.z, 0);
+    progress(1, 'מוכן!'); await tick();
+    this.ui.showMenu(true, { hasSave: !!localStorage.getItem(SAVE_KEY) });
+    this.clock = new THREE.Timer(); this.frame = 0;
+    if (this.settings.fps) this.fpsEl();
+    window.__game = this; window.__stats = { buildings: this.city.buildings.length, peds: this.people.agents.length, officers: this.police.officers.length };
+    this.loop = this.loop.bind(this); requestAnimationFrame(this.loop);
+  }
+
+  populate() {
+    const q = this.settings.quality; const n = q === 'low' ? 60 : q === 'high' ? 140 : 100;
+    this.people.spawnPedestrians(n);
+    const L = this.city.landmarks;
+    this.people.spawnMarketCrowd(L.market, q === 'low' ? 30 : 55);
+    this.people.spawnGroup(L.yeshiva.x - 6, L.yeshiva.z + 4, 6, 1.6); this.people.spawnGroup(L.yeshiva.x + 7, L.yeshiva.z + 6, 5, 1.4);
+    this.people.spawnGroup(L.station.x - 10, L.station.z + 8, 6, 1.5); this.people.spawnGroup(L.station.x + 10, L.station.z + 12, 5, 1.4);
+    this.people.spawnGroup(L.beitmidrash.x + 4, L.beitmidrash.z + 1, 5, 1.4); this.people.spawnGroup(L.shtiebel.x - 3, L.shtiebel.z + 1, 4, 1.2);
+    this.people.spawnGroup(L.hall.x, L.hall.z + 2, 7, 1.8); this.people.spawnGroup(L.park.x + 5, L.park.z, 4, 1.3);
+    // friends who offer a change of clothes
+    for (const [k, name] of [['friend1', 'ברוך'], ['friend2', 'נחמן'], ['friend3', 'זלמן']]) { const f = L[k]; if (f) { const a = this.people.addNPC(f.door.x + 1.2, f.door.z, 0, { name }); if (a) a.lookAtPlayer = true; } }
+    const pc = q === 'low' ? 10 : q === 'high' ? 18 : 14;
+    this.police.populate(pc);
+    const cars = q === 'low' ? 12 : q === 'high' ? 26 : 18; for (let i = 0; i < cars; i++) this.traffic.spawn('car');
+    for (let i = 0; i < 2; i++) this.traffic.spawn('bus');
+    const st = L.station; this.traffic.spawn('bus', { parked: true, x: st.bays[0].x, z: st.bays[0].z, ry: Math.PI / 2 }); this.traffic.spawn('bus', { parked: true, x: st.bays[2].x, z: st.bays[2].z, ry: Math.PI / 2 });
+    for (const p of L.base.parking) this.traffic.spawn('jeep', { parked: true, x: p.x, z: p.z, ry: 0 });
+  }
+
+  // ---------- settings ----------
+  applySettings(s, first = false) {
+    const qChanged = s.quality !== this.R.qualityKey; this.settings = { ...this.settings, ...s };
+    localStorage.setItem(SET_KEY, JSON.stringify(this.settings));
+    if (qChanged || first) { this.R.setQuality(this.settings.quality); this.env.configure(this.R.quality); this.camera.far = this.R.quality.far; this.camera.updateProjectionMatrix(); this.protest.cap = this.settings.quality === 'low' ? 160 : this.settings.quality === 'high' ? 600 : 360; }
+    this.input.sensitivity = this.settings.sens; this.input.invertY = this.settings.invertY;
+    this.audio.setVolumes({ master: this.settings.master, music: this.settings.music, sfx: this.settings.sfx });
+    if (!first && this.rig.mode !== this.settings.camera && this.state?.mode !== 'play') this.rig.setMode(this.settings.camera);
+    if (first) this.rig.mode = this.settings.camera === 'cine' ? 'third' : this.settings.camera;
+    if (this.settings.fps) this.fpsEl(); else document.getElementById('fps')?.remove();
+  }
+  fpsEl() { if (!document.getElementById('fps')) { const e = document.createElement('div'); e.id = 'fps'; document.body.appendChild(e); } }
+
+  bindUI() {
+    const ui = this.ui;
+    ui.handlers = {
+      click: () => this.audio.ui('click'),
+      newGame: () => { localStorage.removeItem(SAVE_KEY); this.state.mainIndex = 0; this.state.rep = 0; this.state.sideDone = {}; this.state.protestUnlocked = false; this.protest.reputation = 0; this.player.setOutfit('default'); this.enterPlay(); this.startMain(0); },
+      continue: () => { this.load(); this.enterPlay(); if (this.state.mainIndex < MAIN.length) this.startMain(this.state.mainIndex); else this.freeRoamAt(); },
+      resume: () => this.enterPlay(),
+      quit: () => { this.save(); this.cleanupMission(); this.state.mode = 'menu'; this.ui.showHUD(false); this.ui.showMenu(true, { hasSave: true }); this.input.exitLock(); },
+      getSettings: () => this.settings, setSettings: s => this.applySettings(s),
+      startSide: id => this.startSide(id), cancelSide: () => this.endSide(false),
+    };
+    this.ui.el('btn-retry').onclick = () => { this.audio.ui('click'); this.retry(); };
+    this.ui.el('btn-arrest-menu').onclick = () => { this.audio.ui('click'); this.ui.hideArrest(); this.wanted.reset(); this.police.calmDown(); this.police.arrest = 0; this.ui.handlers.quit(); };
+  }
+
+  bindEvents() {
+    const P = this.player, A = this.audio;
+    P.events.step = (surf, k) => A.footstep(surf, k);
+    P.events.land = () => A.thud();
+    P.events.stoneLand = (p) => { A.stone(p.distanceTo(this.camera.position)); this.police.noise(p.x, p.z, 18, 'stone'); };
+    this.police.barkCB = (o, text, type) => { this.ui.bubble(o, text, 'police', 2200); if (type === 'chase' || type === 'lost') A.radio(); if (type === 'suspicious') A.ui('suspicious'); };
+    this.police.onChaseStart = () => { A.ui('alert'); A.radio(); };
+    this.protest.onBubble = (a, text) => this.ui.bubble(a, text, 'chant', 2400);
+    this.protest.onPhone = (n) => { A.ui('phone'); this.ui.phoneMsg([['יוסי', 'החוטפים הגיעו! 📍 שלחתי מיקום', true], ['צבע שחור', `⚫ צבע שחור! החוטפים הגיעו! כולם לצאת לרחוב`], ['קבוצת השכונה', `יוצאים! ~${n} חברים בדרך 🏃`]]); this.player.anim.phone = 1; setTimeout(() => (this.player.anim.phone = 0), 2500); };
+    this.protest.onStart = () => this.ui.toast('ההמון מגיע מכל הכיוונים!');
+    this.protest.onEnd = () => this.ui.toast('ההמון התפזר.');
+    this.wanted.onChange = (s, old) => { if (s > old) { A.ui('star'); A.radio(); } if (s === 0 && old > 0) { this.ui.toast('המעקב נותק. אתה חופשי.'); A.ui('objective'); } };
+    this.R.renderer.domElement.addEventListener('click', () => { if (this.state.mode === 'play') this.input.requestLock(); this.audio.start(); });
+    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.state.mode === 'play' && !this.ui.missionsOpen && !this.ui.inDialog && !this._noPauseOnUnlock) this.pause(); });
+    addEventListener('keydown', e => { if (['Enter', 'NumpadEnter'].includes(e.code) || e.code === 'KeyE') { if (this.ui.inDialog) { this.ui.advanceDialog(); this.input.pressed.delete(e.code); } } });
+    this.ui.dialogEl.addEventListener('click', () => this.ui.advanceDialog());
+    addEventListener('pointerdown', () => this.audio.start(), { once: true });
+  }
+
+  // ---------- modes ----------
+  enterPlay() { this.audio.start(); this.state.mode = 'play'; this.ui.showMenu(false); this.ui.closeSub(); this.ui.showHUD(true); this.input.requestLock(); if (this.rig.mode === 'cine' && this.settings.camera !== 'cine') this.rig.setMode('third'); }
+  pause() { this.state.mode = 'paused'; this.ui.showMenu(true, { inGame: true }); }
+  setTime(h) { this.state.hours = ((h % 24) + 24) % 24; }
+
+  // ---------- missions ----------
+  cleanupMission() {
+    const m = this.mission; if (!m) return;
+    const st = m.steps?.[m.stepIdx]; if (st?.exit && m.stepState && !m.stepState.exited) st.exit(this, m.stepState);
+    for (const o of m.spawned) if (o) this.police.removeOfficer(o);
+    for (const l of m.ladders || []) { const i = this.city.ladders.indexOf(l); if (i >= 0) this.city.ladders.splice(i, 1); }
+    for (const o of m.objects || []) this.scene.remove(o);
+    for (const v of m.vehicles || []) { this.scene.remove(v.mesh); const i = this.traffic.vehicles.indexOf(v); if (i >= 0) this.traffic.vehicles.splice(i, 1); }
+    if (m.friend) this.people.remove(m.friend);
+    this.mission = null; this.ui.item('');
+    if (this.player.boarded) this.unboardBus();
+  }
+  startMain(i) {
+    this.cleanupMission(); if (this.side) this.endSide(false);
+    if (i >= MAIN.length) { this.freeRoamAt(); return; }
+    const def = MAIN[i]; this.state.mainIndex = i;
+    this.ui.fade(1);
+    setTimeout(() => {
+      this.wanted.reset(); this.police.calmDown(); this.police.clearRoadblocks(); this.police.dismissResponders({ x: 1e5, z: 1e5 });
+      for (const o of [...this.police.officers]) if (o.role === 'responder') this.police.removeOfficer(o);
+      this.player.unhide(); this.player.ladder = null;
+      if (this.player.outfitKey !== 'default') this.player.setOutfit('default');
+      this.mission = { def, i, spawned: [], ladders: [], objects: [], vehicles: [], stepIdx: -1, steps: null };
+      this.setTime(def.time); def.setup(this); this.mission.steps = def.steps(this);
+      if (i >= 2) this.state.protestUnlocked = true;
+      this.save();
+      this.rig.yaw = this.player.yaw + Math.PI; this.rig.pitch = -0.2;
+      this.ui.fade(0); this.ui.banner(`משימה ${i + 1}`, def.title);
+      setTimeout(() => this.ui.dialog(def.intro, () => this.nextStep()), 1200);
+    }, 650);
+  }
+  nextStep() {
+    const m = this.mission; if (!m) return;
+    const cur = m.steps[m.stepIdx]; if (cur?.exit) { cur.exit(this, m.stepState); m.stepState.exited = true; }
+    m.stepIdx++;
+    if (m.stepIdx >= m.steps.length) { this.completeMain(); return; }
+    m.stepState = {}; const st = m.steps[m.stepIdx]; st.enter?.(this, m.stepState);
+    if (m.stepIdx > 0) this.audio.ui('objective');
+  }
+  completeMain() {
+    const m = this.mission; const def = m.def;
+    this.state.rep += def.rep; this.protest.reputation = this.state.rep;
+    this.ui.dialog(def.outro, () => {
+      this.ui.banner('המשימה הושלמה', def.title); this.audio.ui('complete');
+      this.ui.toast(`מוניטין +${def.rep} · ההזעקה תגייס עכשיו ~${this.protest.size} איש`);
+      def.after?.(this);
+      this.state.mainIndex = m.i + 1; this.cleanupMission(); this.save();
+      if (this.state.mainIndex < MAIN.length) setTimeout(() => this.ui.tip(`המשימה הבאה: "${MAIN[this.state.mainIndex].title}". לחץ Enter כשתהיה מוכן להתחיל. בינתיים אפשר להסתובב בעיר ולשחק משימות צד (Tab).`), 1500);
+    });
+  }
+  freeRoamAt() { const h = this.city.landmarks.home; this.player.teleport(h.x, h.z, 0); this.setTime(this.state.hours); }
+  retry() {
+    this.ui.hideArrest(); this.state.mode = 'play'; this.input.requestLock(); this.wanted.reset(); this.police.calmDown(); this.police.clearRoadblocks(); this.police.arrest = 0;
+    for (const o of [...this.police.officers]) if (o.role === 'responder') this.police.removeOfficer(o);
+    if (this.mission) this.startMain(this.mission.i); else { this.freeRoamAt(); }
+  }
+  arrested() {
+    this.state.mode = 'arrested'; this.audio.ui('arrest'); this.input.exitLock();
+    const lines = ['השוטר מנומס, אבל נחוש: "בוא איתנו, בחור."', 'נעצרת. הג\'יפ כבר מחכה בפינה.', 'לפעמים צריך לדעת מתי להסתתר.'];
+    this.ui.showArrest(lines[Math.floor(Math.random() * lines.length)]);
+  }
+
+  // side missions
+  startSide(id) {
+    const def = SIDE.find(s => s.id === id); if (!def) return; if (this.side) this.endSide(false);
+    this.side = { def, state: def.start(this) }; def.enter?.(this, this.side.state); this.ui.toast('משימת צד: ' + def.title); this.audio.ui('objective');
+  }
+  endSide(success) {
+    const s = this.side; if (!s) return; s.def.exit?.(this, s.state); this.side = null;
+    if (success && !s.state.failed) { this.state.sideDone[s.def.id] = true; this.state.rep += s.def.rep; this.protest.reputation = this.state.rep; this.ui.banner('משימת צד הושלמה', s.def.title, 2500); this.audio.ui('complete'); this.save(); }
+  }
+
+  // ---------- mission helpers ----------
+  unlockProtest() { this.state.protestUnlocked = true; }
+  suspiciousAct(sec) { this.susT = Math.max(this.susT, sec); }
+  applyDisguise(key) {
+    this.player.setOutfit(key); this.wanted.reduce(2); for (const o of this.police.officers) { o.sus = 0; o.sawHide = false; if (o.state === 'suspicious') o.state = 'return'; }
+    this.ui.toast('החלפת בגדים. קשה יותר לזהות אותך.'); this.audio.ui('pickup');
+  }
+  makeLadderMesh(x, z, base, top, ry) {
+    const g = new THREE.Group(); const lib = this.city.lib;
+    for (let y = base; y < top + 1; y++) { const m = new THREE.Mesh(lib.ladder, this.city.M.metalDark); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; g.add(m); }
+    this.scene.add(g); this.mission.objects.push(g); return g;
+  }
+  addRoofLadder(A, B, horiz, dir) {
+    // ladder on the taller building B's wall, standing on A's roof
+    let l;
+    if (horiz) { const wall = dir > 0 ? A.x1 : A.x0; const nx = dir > 0 ? -1 : 1; const z = (A.z0 + A.z1) / 2; l = { x: wall + nx * 0.8, z, base: A.h, top: B.h, nx, nz: 0, tx: wall - nx * 1.0, tz: z, wx: wall + nx * 0.12, wz: z, ry: nx > 0 ? Math.PI / 2 : -Math.PI / 2 }; }
+    else { const wall = dir > 0 ? A.z1 : A.z0; const nz = dir > 0 ? -1 : 1; const x = (A.x0 + A.x1) / 2; l = { x, z: wall + nz * 0.8, base: A.h, top: B.h, nx: 0, nz, tx: x, tz: wall - nz * 1.0, wx: x, wz: wall + nz * 0.12, ry: nz > 0 ? 0 : Math.PI }; }
+    this.makeLadderMesh(l.wx, l.wz, l.base, l.top, l.ry); this.city.ladders.push(l); this.mission.ladders.push(l); return l;
+  }
+  addTempLadder(B, side) {
+    const F = this.city.frame(B, side); const a = F.len / 2; const [wx, wz] = F.at(a, 0.12); const [x, z] = F.at(a, 0.8); const [tx, tz] = F.at(a, -1.0);
+    const l = { x, z, base: 0, top: B.h, nx: F.nx, nz: F.nz, tx, tz, wx, wz, ry: F.ry };
+    this.makeLadderMesh(wx, wz, 0, B.h, F.ry); this.city.ladders.push(l); this.mission.ladders.push(l);
+    return l;
+  }
+  spawnParkedBus(bay) { const v = this.traffic.spawn('bus', { parked: true, x: bay.x, z: bay.z, ry: bay.ry }); this.mission.vehicles.push(v); return v; }
+  spawnParkedJeep(x, z, ry) { const v = this.traffic.spawn('jeep', { parked: true, x, z, ry }); this.mission.vehicles.push(v); return v; }
+  boardBus(bus) {
+    this.player.boarded = bus; this.player.char.root.visible = false; this.player.hidden = { full: true, label: 'באוטובוס' };
+    const xr = ROADS[6] - 2.3; bus.pts = [{ x: bus.pos.x + 22, z: bus.pos.z }, { x: xr - 6, z: bus.pos.z }, { x: xr, z: bus.pos.z + 8 }, { x: xr, z: ROADS[2] - 6 }];
+    bus.from = [6, 2]; bus.to = [6, 3]; bus.parked = false; bus.maxSpeed = 8;
+  }
+  unboardBus() { const P = this.player; const b = P.boarded; P.boarded = null; P.hidden = null; P.char.root.visible = true; if (b) { const x = b.pos.x - 3, z = b.pos.z; P.teleport(this.city.navFree(x, z) ? x : b.pos.x + 3, z, 0); } }
+
+  // ---------- saving ----------
+  save() {
+    const s = this.state; const p = this.player.pos;
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, mainIndex: s.mainIndex, rep: s.rep, sideDone: s.sideDone, hours: s.hours, pos: [p.x, p.y, p.z], outfit: this.player.outfitKey, protestUnlocked: s.protestUnlocked, inMission: !!this.mission }));
+  }
+  load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (!d) return;
+      Object.assign(this.state, { mainIndex: d.mainIndex || 0, rep: d.rep || 0, sideDone: d.sideDone || {}, hours: d.hours ?? 9.5, protestUnlocked: !!d.protestUnlocked });
+      this.protest.reputation = this.state.rep; if (d.outfit) this.player.setOutfit(d.outfit);
+      if (d.pos) this.player.teleport(d.pos[0], d.pos[2], 0, d.pos[1]);
+    } catch (e) { console.warn('save corrupt', e); }
+  }
+
+  // ---------- interactions ----------
+  gatherInteract() {
+    const p = this.player.pos; let best = null, bd = 1e9;
+    const consider = (it, cb) => { const d = Math.hypot(it.x - p.x, it.z - p.z); if (d < (it.radius || 2) && d < bd) { bd = d; best = { ...it, cb }; } };
+    const m = this.mission; const st = m && m.steps && m.steps[m.stepIdx];
+    if (st) {
+      if (st.interact) { const it = st.interact(this, m.stepState); if (it) consider(it, () => st.onInteract(this, m.stepState, it)); }
+      if (st.interacts) for (const it of st.interacts(m.stepState)) consider(it, () => st.onInteract(this, m.stepState, it));
+    }
+    if (this.side?.def.interacts) for (const it of this.side.def.interacts(this.side.state, this)) consider(it, () => this.side.def.onInteract(this, this.side.state, it));
+    if (best) return best;
+    // friends' houses: change clothes
+    for (const k of ['friend1', 'friend2', 'friend3']) { const f = this.city.landmarks[k]; if (f) consider({ x: f.door.x, z: f.door.z, radius: 2.4, label: this.disguiseCD > 0 ? `החבר צריך עוד ${Math.ceil(this.disguiseCD)} שנ'` : 'להחליף בגדים אצל חבר' }, () => { if (this.disguiseCD > 0) return; this.disguiseCD = 60; const opts = DISGUISES.filter(d => d !== this.player.outfitKey); this.applyDisguise(opts[Math.floor(Math.random() * opts.length)]); }); }
+    if (best) return best;
+    const b = this.player.nearestBuiltin(); if (b) return { label: b.label, cb: () => this.player.doInteractBuiltin(b) };
+    return null;
+  }
+
+  // ---------- main loop ----------
+  loop() {
+    requestAnimationFrame(this.loop);
+    this.clock.update(); const dt = Math.min(0.05, this.clock.getDelta()); this.state.time += dt; this.frame++;
+    const inp = this.input; inp.pollPad();
+    const mode = this.state.mode; const playing = mode === 'play';
+    // global keys
+    if (playing && !this.ui.inDialog) {
+      if (inp.hit('menu')) { this.input.exitLock(); this.pause(); }
+      if (inp.hit('map')) { this.ui.toggleMap(!this.ui.mapOpen, this.mapState()); }
+      if (inp.hit('missions')) { const open = !this.ui.missionsOpen; this._noPauseOnUnlock = true; if (open) this.input.exitLock(); else this.input.requestLock(); setTimeout(() => (this._noPauseOnUnlock = false), 300); this.ui.toggleMissions(open, this.missionsState()); }
+      if (inp.hit('camera')) { this.ui.camName(this.rig.next()); }
+      if (inp.hit('skip') && !this.mission && this.state.mainIndex < MAIN.length) this.startMain(this.state.mainIndex);
+    } else if (mode === 'paused' && inp.hit('menu')) this.ui.handlers.resume();
+    const simulate = (playing && !this.ui.inDialog) || mode === 'menu';
+    const active = playing && !this.ui.inDialog && !this.ui.mapOpen && !this.ui.missionsOpen && this.rig.mode !== 'cine' && !this.player.boarded;
+
+    if (simulate) this.simulate(dt, active, mode === 'menu');
+    // camera
+    if (mode === 'menu') this.menuCamera(dt);
+    else if (playing || mode === 'paused' || mode === 'arrested') { if (this.player.boarded) this.player.pos.copy(this.player.boarded.pos); this.rig.update(playing ? dt : 0, playing && !this.ui.mapOpen ? inp : { lookDelta: () => ({ dx: 0, dy: 0 }), wheel: 0, moveAxis: () => ({ x: 0, y: 0 }), down: () => false }, this.player, { zoomOut: this.player.boarded ? 3.2 : 1 }); }
+    // environment & rendering
+    const focus = mode === 'menu' ? this._menuFocus || this.player.pos : this.player.pos;
+    this.env.update(this.state.hours, focus, dt);
+    this.city.setNight(this.env.night, focus, this.R.quality.lampLights); this.city.updateLOD(this.camera.position, this.R.quality.detailDist);
+    this.R.renderer.toneMappingExposure = this.env.exposure();
+    this.R.setFx({ night: this.env.night, alert: this.wanted.stars > 0 && !this.wanted.lost ? Math.min(1, 0.4 + this.wanted.stars * 0.12) : 0, time: this.state.time });
+    // audio
+    this.audio.update(dt, { stars: this.wanted.stars, night: this.env.night, crowd: this.crowdLevel || 0, chanting: (this.crowdLevel || 0) > 0.05, siren: this.sirenLevel || 0 });
+    // UI
+    if (playing || mode === 'paused') {
+      this.ui.updateHUD(this.hudState());
+      if (this.frame % 2 === 0) this.ui.drawMinimap(this.miniState());
+      if (this.ui.mapOpen && this.frame % 15 === 0) this.ui.drawBigMap(this.mapState());
+    }
+    this.ui.updateBubbles(this.camera, innerWidth, innerHeight);
+    this.R.render();
+    inp.endFrame(); this.nav.budget = 0;
+    if (this.settings.fps && this.frame % 20 === 0) { const e = document.getElementById('fps'); if (e) e.textContent = `${Math.round(1 / Math.max(dt, 1e-3))} FPS · ${this.R.renderer.info.render.calls} draw`; }
+  }
+
+  simulate(dt, active, menu) {
+    const P = this.player; const inp = this.input;
+    if (!menu) this.state.hours = (this.state.hours + dt / 60) % 24; // 1 game hour per real minute
+    this.susT = Math.max(0, this.susT - dt); this.disguiseCD = Math.max(0, this.disguiseCD - dt);
+    // player
+    if (!menu) {
+      P.update(dt, this.rig.moveYaw, active);
+      if (!P.boarded) this.traffic.pushOut(P.pos, P.radius);
+      if (active) {
+        const it = this.gatherInteract(); this.curInteract = it;
+        if (it && inp.hit('interact')) { it.cb(); this.audio.ui('click'); }
+        if (inp.hit('throw')) { if (P.throwStone(this.rig.aimDir())) this.audio.whoosh(); }
+        if (inp.hit('protest')) this.tryProtest();
+      } else this.curInteract = null;
+    }
+    // world systems
+    const ctxBase = { player: P, time: this.state.time, camPos: this.camera.position };
+    this.people.update(dt, { ...ctxBase, flow: this.protest.flow.valid ? this.protest.flow : null });
+    this.people.crowd.update(this.camera.position, dt, this.R.quality.crowdDetailDist, 170);
+    this.people.cleanup();
+    if (!menu) {
+      const night = this.env.night; const lit = this.city.lightLevelAt(P.pos.x, P.pos.z, night) > 0.55;
+      const dens = this.people.density(P.pos.x, P.pos.z, 2.6) ;
+      let under = false; for (const c of this.city.covers) if ((c.x - P.pos.x) ** 2 + (c.z - P.pos.z) ** 2 < c.r * c.r) { under = true; break; }
+      const b = this.city.landmarks.base.inside; const inBase = P.pos.x > b.x0 && P.pos.x < b.x1 && P.pos.z > b.z0 && P.pos.z < b.z1;
+      const pctx = { ...ctxBase, night, lit, crowdDensity: dens, underCover: under || P.pos.y < -1, stars: this.wanted.stars, disguised: P.outfitKey !== 'default', suspiciousAct: this.susT > 0 || inBase, traffic: true };
+      this.police.update(dt, pctx);
+      if (inBase && this.police.anySees && this.wanted.stars < 3) this.wanted.set(3);
+      this.wanted.update(dt, { player: P, crowdDensity: dens });
+      this.protest.update(dt, { ...ctxBase });
+      this.crowdInfo = dens;
+      if (this.police.arrest >= 1 && this.state.mode === 'play') this.arrested();
+      this.updateMission(dt);
+      // follower NPC (mission 7)
+      const f = this.mission?.friend; if (f) { const yaw = P.yaw; f.home = { x: P.pos.x - Math.sin(yaw) * 1.8, z: P.pos.z - Math.cos(yaw) * 1.8 }; }
+      // autosave in free roam
+      this.saveT += dt; if (this.saveT > 30 && this.wanted.stars === 0 && !this.mission) { this.saveT = 0; this.save(); }
+    } else this.police.crowd.update(this.camera.position, dt, 90, 200);
+    // traffic
+    this.traffic.update(dt, { player: menu ? null : P, night: this.env.night, isBlockedAt: (v, ahead) => { const n = this.people.near(v.pos.x + Math.sin(v.yaw) * (v.len / 2 + 2), v.pos.z + Math.cos(v.yaw) * (v.len / 2 + 2), 3, this._tb || (this._tb = [])).length; return n > 0; }, onHonk: v => this.audio.horn(v.pos.distanceTo(this.camera.position)) });
+    // audio levels
+    let near = 0; const cam = this.camera.position; for (const a of this.people.agents) if (a.kind === 'protester' && (a.x - cam.x) ** 2 + (a.z - cam.z) ** 2 < 1600) near++;
+    this.crowdLevel = near / 80;
+    let sir = 0; for (const j of this.police.jeeps) if (j.sirens) sir = Math.max(sir, 1 - j.pos.distanceTo(cam) / 160); this.sirenLevel = Math.max(0, sir);
+  }
+
+  tryProtest() {
+    if (!this.state.protestUnlocked) { this.ui.toast('עדיין לא הצטרפת לקבוצת "צבע שחור"…', 'warn'); return; }
+    const m = this.mission; const st = m && m.steps[m.stepIdx];
+    const opts = st?.onQ ? st.onQ(this) : {};
+    if (st?.onQ && this.protest.state !== 'ready' && this.protest.state !== 'cooldown') return;
+    if (this.protest.trigger(this.player, { ...opts, forced: !!st?.onQ })) return;
+    this.ui.toast(this.protest.state === 'cooldown' ? `החבר'ה עוד מתאוששים · ${Math.ceil(this.protest.cooldown)} שנ'` : 'ההפגנה כבר פעילה!', 'warn');
+  }
+
+  updateMission(dt) {
+    const m = this.mission;
+    if (m && m.steps && m.stepIdx >= 0 && m.stepIdx < m.steps.length && !this.ui.inDialog) {
+      const st = m.steps[m.stepIdx]; if (st.update && st.update(this, dt, m.stepState)) this.nextStep();
+    }
+    if (this.side && !this.ui.inDialog) { if (this.side.def.update(this, dt, this.side.state)) this.endSide(true); }
+  }
+
+  menuCamera(dt) {
+    const t = this.state.time * 0.04; const c = this.city.landmarks.yeshiva; const R = 70;
+    const fx = c.x + Math.sin(t * 0.7) * 20, fz = c.z + Math.cos(t * 0.5) * 20; this._menuFocus = this._menuFocus || new THREE.Vector3(); this._menuFocus.set(fx, 0, fz);
+    this.camera.position.set(fx + Math.cos(t) * R, 26 + Math.sin(t * 0.6) * 6, fz + Math.sin(t) * R); this.camera.lookAt(fx, 6, fz);
+    if (this.camera.fov !== 55) { this.camera.fov = 55; this.camera.updateProjectionMatrix(); }
+    this.state.hours = (this.state.hours + dt / 40) % 24;
+  }
+
+  // ---------- UI state builders ----------
+  objectiveText() {
+    const m = this.mission; if (m && m.steps && m.steps[m.stepIdx]) return m.steps[m.stepIdx].text; if (m) return m.def.title;
+    if (this.state.mainIndex < MAIN.length) return `המשימה הבאה: "${MAIN[this.state.mainIndex].title}" · Enter כדי להתחיל`;
+    return 'הסיפור הסתיים. אפשר להמשיך להסתובב בעיר ולשחק משימות צד (Tab).';
+  }
+  markers() {
+    const out = []; const m = this.mission; const st = m && m.steps && m.steps[m.stepIdx];
+    if (st) { if (st.markers) for (const p of st.markers(m.stepState)) out.push({ x: p.x, z: p.z }); else if (st.marker) { const p = st.marker(this); if (p) out.push({ x: p.x, z: p.z }); } }
+    if (this.side?.def.markers) for (const p of this.side.def.markers(this.side.state, this)) out.push({ x: p.x, z: p.z, color: '#7ad3ff' });
+    return out;
+  }
+  hudState() {
+    const P = this.player; const m = this.mission; const st = m && m.steps && m.steps[m.stepIdx]; const pr = this.protest;
+    let progress = st?.progress ? st.progress(m.stepState) : '';
+    if (this.side) progress = (progress ? progress + ' · ' : '') + `${this.side.def.title}: ${this.side.def.progress ? this.side.def.progress(this.side.state) : ''}`;
+    return { missionTitle: m ? `משימה ${m.i + 1}: ${m.def.title}` : this.side ? 'משחק חופשי' : 'משחק חופשי', objective: this.objectiveText(), progress,
+      stars: this.wanted.stars, detection: this.police.detection, lost: this.wanted.lost, stamina: P.stamina, exhausted: P.exhausted,
+      protestUnlocked: this.state.protestUnlocked, protestState: pr.state, protestCD: pr.cooldown, protestCDMax: pr.cooldownMax, protestSize: pr.size, protestCount: pr.activeCount(),
+      prompt: this.curInteract?.label || null, arrest: this.police.arrest, hours: this.state.hours, night: this.env.night, hidden: P.hidden && !P.boarded };
+  }
+  miniState() {
+    return { mapImage: this.city.mapCanvas, px: this.player.pos.x, pz: this.player.pos.z, pyaw: this.player.yaw, camYaw: this.rig.mode === 'cine' ? this.rig.cineYaw : this.rig.yaw, cones: this.police.coneInfo(), jeeps: this.police.jeeps.map(j => ({ x: j.pos.x, z: j.pos.z })), markers: this.markers(), stars: this.wanted.stars, drone: this.police.drone.active ? this.police.drone.footprint : null };
+  }
+  mapState() {
+    const L = this.city.landmarks; const lms = Object.entries(L).filter(([k]) => LANDMARK_NAMES[k]).map(([k, v]) => ({ x: v.x, z: v.z, name: LANDMARK_NAMES[k], friend: k.startsWith('friend') }));
+    return { ...this.miniState(), landmarks: lms, hideSpots: this.city.hideSpots };
+  }
+  missionsState() { return { main: MAIN, mainIndex: this.state.mainIndex, objective: this.objectiveText(), side: SIDE, sideDone: this.state.sideDone, sideActive: this.side?.def.id, sideUnlocked: this.state.mainIndex >= 2 }; }
+}

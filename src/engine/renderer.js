@@ -91,7 +91,7 @@ export class Renderer {
       u.uTint.value.set(1 - night * 0.05, 1 - night * 0.02, 1 + night * 0.06);
       u.uSat.value = 1.08 - night * 0.25;
     }
-    if (this.bloom) this.bloom.strength = bloom ?? (0.22 + night * 0.55);
+    if (this.bloom) { this.bloom.strength = bloom ?? (0.12 + night * 0.5); this.bloom.threshold = 2.2 - night * 1.4; }
   }
 
   render() {

@@ -1,0 +1,87 @@
+// Camera modes: third-person over-the-shoulder, first-person, tactical top-down, free cinematic. Smooth blending + wall collision.
+import * as THREE from 'three';
+import { clamp, damp } from '../engine/util.js';
+
+export const CAM_MODES = ['third', 'first', 'top', 'cine'];
+export const CAM_NAMES = { third: 'גוף שלישי', first: 'גוף ראשון', top: 'מבט טקטי', cine: 'מצלמה קולנועית חופשית' };
+
+const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
+
+export class CameraRig {
+  constructor(camera, city) {
+    this.cam = camera; this.city = city; this.mode = 'third';
+    this.yaw = 0; this.pitch = -0.15; this.dist = 3.8; this.curDist = 3.8;
+    this.blend = 1; this.fromPos = new THREE.Vector3(); this.fromQuat = new THREE.Quaternion();
+    this.cinePos = new THREE.Vector3(); this.cineYaw = 0; this.cinePitch = 0;
+    this.shake = 0; this.fov = 62; this.targetFov = 62;
+  }
+  setMode(mode) {
+    if (mode === this.mode) return;
+    this.fromPos.copy(this.cam.position); this.fromQuat.copy(this.cam.quaternion); this.blend = 0;
+    if (mode === 'cine') { this.cinePos.copy(this.cam.position); this.cineYaw = this.yaw; this.cinePitch = this.pitch; }
+    if (mode === 'top') this.pitch = -1.15;
+    if (this.mode === 'top' && mode !== 'top') this.pitch = -0.15;
+    this.mode = mode;
+  }
+  next() { const i = CAM_MODES.indexOf(this.mode); this.setMode(CAM_MODES[(i + 1) % CAM_MODES.length]); return this.mode; }
+
+  // forward vector on ground plane for movement (based on yaw)
+  get moveYaw() { return this.mode === 'cine' ? this.cineYaw : this.yaw; }
+
+  update(dt, input, player, opts = {}) {
+    const look = input.lookDelta(dt);
+    const p = player.pos; const head = player.anim.crouch > 0.5 ? 1.05 : 1.6;
+    if (this.mode === 'cine') { this.cineYaw -= look.dx; this.cinePitch = clamp(this.cinePitch - look.dy, -1.45, 1.45); }
+    else { this.yaw -= look.dx; this.pitch = clamp(this.pitch - look.dy, this.mode === 'top' ? -1.5 : -1.35, this.mode === 'top' ? -0.7 : 1.1); }
+    if (input.wheel) this.dist = clamp(this.dist + input.wheel * 0.5, 1.8, 7);
+
+    let pos = _o, quat = _q;
+    if (this.mode === 'third') {
+      const pivot = _t.set(p.x, p.y + head, p.z);
+      const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+      _d.set(Math.sin(this.yaw) * cp, -sp, Math.cos(this.yaw) * cp); // from pivot backwards (camera looks along -_d)
+      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      const shoulder = 0.55 * (this.curDist / 3.8);
+      const desired = pivot.clone().addScaledVector(right, shoulder);
+      // collision: from pivot (shifted) backwards
+      const want = this.dist * (opts.zoomOut || 1);
+      const hit = this.city.raycast(desired, _d, want + 0.3);
+      const d = Math.max(0.6, hit - 0.3);
+      this.curDist = d < this.curDist ? d : damp(this.curDist, d, 4, dt);
+      pos.copy(desired).addScaledVector(_d, this.curDist);
+      if (pos.y < 0.3) pos.y = 0.3;
+      _m.lookAt(pos, desired.clone().addScaledVector(_d, -10), _up); quat.setFromRotationMatrix(_m);
+      player.char.setHeadVisible(this.curDist > 0.9);
+    } else if (this.mode === 'first') {
+      const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+      pos.set(p.x, p.y + head + 0.08, p.z).addScaledVector(fwd, -0.12);
+      const e = new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'); quat.setFromEuler(e);
+      player.char.setHeadVisible(false);
+    } else if (this.mode === 'top') {
+      const h = 34; const back = 10 * Math.cos(-this.pitch);
+      pos.set(p.x + Math.sin(this.yaw) * back, p.y + h, p.z + Math.cos(this.yaw) * back);
+      _m.lookAt(pos, _t.set(p.x, p.y, p.z), _up); quat.setFromRotationMatrix(_m);
+      player.char.setHeadVisible(true);
+    } else { // cine: free fly
+      const e = new THREE.Euler(this.cinePitch, this.cineYaw, 0, 'YXZ'); quat.setFromEuler(e);
+      const ax = input.moveAxis(); const sp = input.down('sprint') ? 22 : 8;
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(quat); const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat);
+      this.cinePos.addScaledVector(fwd, ax.y * sp * dt).addScaledVector(right, ax.x * sp * dt);
+      if (input.down('jump')) this.cinePos.y += sp * dt; if (input.down('crouch')) this.cinePos.y -= sp * dt;
+      this.cinePos.y = clamp(this.cinePos.y, 0.5, 160);
+      pos.copy(this.cinePos); player.char.setHeadVisible(true);
+    }
+    // shake
+    if (this.shake > 0) { pos.x += (Math.random() - 0.5) * this.shake * 0.1; pos.y += (Math.random() - 0.5) * this.shake * 0.1; this.shake = Math.max(0, this.shake - dt * 3); }
+    // blend between modes
+    if (this.blend < 1) {
+      this.blend = Math.min(1, this.blend + dt / 0.6); const t = this.blend * this.blend * (3 - 2 * this.blend);
+      this.cam.position.lerpVectors(this.fromPos, pos, t); this.cam.quaternion.slerpQuaternions(this.fromQuat, quat, t);
+    } else { this.cam.position.copy(pos); this.cam.quaternion.copy(quat); }
+    this.targetFov = this.mode === 'first' ? 72 : this.mode === 'top' ? 50 : 62 + (player.sprinting ? 6 : 0);
+    this.fov = damp(this.fov, this.targetFov, 5, dt); if (Math.abs(this.cam.fov - this.fov) > 0.01) { this.cam.fov = this.fov; this.cam.updateProjectionMatrix(); }
+  }
+
+  // world-space aim direction (for throwing)
+  aimDir() { return new THREE.Vector3(0, 0, -1).applyQuaternion(this.cam.quaternion); }
+}

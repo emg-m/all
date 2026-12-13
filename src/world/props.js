@@ -35,7 +35,7 @@ export function buildPropLibrary() {
   L.ac = merge([B(0.8, 0.55, 0.3, 0, 0, 0.15)]);
   // one metre of ladder (stacked per instance)
   L.ladder = merge([B(0.06, 1, 0.06, -0.25, 0.5, 0), B(0.06, 1, 0.06, 0.25, 0.5, 0), B(0.5, 0.035, 0.035, 0, 0.17, 0), B(0.5, 0.035, 0.035, 0, 0.5, 0), B(0.5, 0.035, 0.035, 0, 0.83, 0)]);
-  L.awning = (() => { const g = new THREE.PlaneGeometry(1, 1.4); g.rotateX(-Math.PI / 2 - 0.35); g.translate(0, 0, 0.65); return g; })();
+  L.awning = (() => { const g = new THREE.PlaneGeometry(1, 1.4); g.rotateX(-Math.PI / 2 + 0.35); g.translate(0, 0, 0.65); return g; })();
   L.roofHut = B(2.6, 2.6, 2.6, 0, 1.3, 0);
   L.antenna = merge([C(0.03, 0.03, 2.5, 0, 1.25, 0, 5), B(1.2, 0.03, 0.03, 0, 2.2, 0), B(0.8, 0.03, 0.03, 0, 1.8, 0)]);
   L.door = merge([B(1.4, 2.4, 0.12, 0, 1.2, 0.02), B(1.7, 0.15, 0.25, 0, 2.5, 0.08)]);

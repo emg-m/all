@@ -76,7 +76,7 @@ export class Environment {
     else { this.sun.color.copy(sunColor); this.sun.intensity = 3.1 * sunUp; }
     this.hemi.intensity = lerp(1.05, 0.2, this.night);
     this.hemi.color.setRGB(lerp(0.74, 0.25, this.night), lerp(0.83, 0.33, this.night), lerp(1.0, 0.55, this.night));
-    this.hemi.groundColor.setRGB(lerp(0.55, 0.06, this.night), lerp(0.48, 0.06, this.night), lerp(0.38, 0.09, this.night));
+    this.hemi.groundColor.setRGB(lerp(0.5, 0.06, this.night), lerp(0.47, 0.06, this.night), lerp(0.42, 0.09, this.night));
 
     // Fog color
     const fc = this._fogColor.copy(this._dayFog).lerp(this._duskFog, dusk * 0.7).lerp(this._nightFog, this.night);

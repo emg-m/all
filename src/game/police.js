@@ -1,0 +1,337 @@
+// Military-police AI: patrols, perception (vision cones, hearing), states, chase via flow field, search, jeeps, drone, roadblocks
+import * as THREE from 'three';
+import { Crowd, outfit } from '../chars/body.js';
+import { FlowField } from '../world/nav.js';
+import { ROADS, RH } from '../world/city.js';
+import { clamp, damp, dampAngle, angleDiff, mulberry32 } from '../engine/util.js';
+import { canvas, toTex } from '../engine/textures.js';
+
+const FOV = THREE.MathUtils.degToRad(35);
+const BARKS = {
+  suspicious: ['מה זה שם?', 'רגע…', 'שמעתי משהו', 'מי שם?'],
+  chase: ['עצור!', 'הוא שם!', 'עצור, משטרה צבאית!', 'אל תזוז!', 'תפסו אותו!'],
+  search: ['לאן הוא נעלם?', 'תבדקו בסמטאות', 'הוא חייב להיות פה', 'תחפשו מאחורי הפחים'],
+  lost: ['איבדנו אותו', 'כאן סיור, אין קשר עין', 'הוא נעלם בין האנשים'],
+  blocked: ['פנו את הדרך בבקשה!', 'תנו לעבור!', 'רבותיי, זוזו!', 'אי אפשר לזוז פה…'],
+  stone: ['מה זה היה?', 'משהו נפל שם', 'בוא נבדוק שם'],
+  arrest: ['תפסנו אותך!', 'זהו, נגמר'],
+};
+
+function iconTexture(ch, color) {
+  const c = canvas(64, 64); const x = c.getContext('2d'); x.clearRect(0, 0, 64, 64);
+  x.fillStyle = 'rgba(0,0,0,0.55)'; x.beginPath(); x.arc(32, 32, 26, 0, Math.PI * 2); x.fill();
+  x.fillStyle = color; x.font = 'bold 44px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(ch, 32, 35);
+  return toTex(c, { repeat: false, srgb: true });
+}
+
+export class Police {
+  constructor(scene, city, nav, traffic, people, geos, mats) {
+    this.scene = scene; this.city = city; this.nav = nav; this.traffic = traffic; this.people = people; this.rnd = mulberry32(911);
+    this.crowd = new Crowd(scene, 64, 'police', geos, mats);
+    this.officers = []; this.jeeps = []; this.roadblocks = [];
+    this.flow = new FlowField(nav, 520); this.flowT = 0; this.flowWanted = false;
+    this.icons = { q: new THREE.SpriteMaterial({ map: iconTexture('?', '#ffd23a'), depthTest: false, transparent: true }), x: new THREE.SpriteMaterial({ map: iconTexture('!', '#ff3a2a'), depthTest: false, transparent: true }) };
+    this.detection = 0; this.anySees = false; this.chasing = false; this.lastSeen = null; this.arrest = 0; this.barkCB = null; this.noiseEvents = [];
+    this.makeDrone();
+    this.tick = 0;
+  }
+
+  // ---------- spawning ----------
+  spawnOfficer({ x, z, role = 'patrol', loop = null, guardYaw = 0, guardRadius = 3, tag = null }) {
+    const o = { x, z, y: this.city.baseGround(x, z), yaw: guardYaw, outfit: outfit('police', this.rnd), role, state: role === 'guard' ? 'guard' : 'patrol', loop, li: 0, path: null, repath: 0,
+      sus: 0, target: null, searchT: 0, speed: 0, slow: 1, home: { x, z }, guardYaw, guardRadius, barkT: 0, seesPlayer: false, sawHide: false, tag, vx: 0, vz: 0, lookT: 0 };
+    if (loop) { let best = 0, bd = 1e9; loop.forEach((p, i) => { const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; best = i; } }); o.li = best; }
+    if (this.crowd.add(o) < 0) return null;
+    o.icon = new THREE.Sprite(this.icons.q); o.icon.scale.set(0.55, 0.55, 1); o.icon.visible = false; o.icon.renderOrder = 10; this.scene.add(o.icon);
+    this.officers.push(o); return o;
+  }
+  removeOfficer(o) { this.crowd.remove(o); this.scene.remove(o.icon); const i = this.officers.indexOf(o); if (i >= 0) this.officers.splice(i, 1); }
+  clearAll() { for (const o of [...this.officers]) this.removeOfficer(o); for (const j of this.jeeps) { this.scene.remove(j.mesh); const k = this.traffic.vehicles.indexOf(j); if (k >= 0) this.traffic.vehicles.splice(k, 1); } this.jeeps = []; this.clearRoadblocks(); this.drone.active = false; this.drone.mesh.visible = false; this.drone.light.visible = false; this.drone.cone.visible = false; }
+
+  populate(count, extraLoops = []) {
+    const loops = [...this.city.patrolLoops, ...extraLoops]; const r = this.rnd;
+    for (let i = 0; i < count; i++) {
+      const L = loops[i % loops.length]; const p = L[Math.floor(r() * L.length)];
+      this.spawnOfficer({ x: p.x, z: p.z, role: 'patrol', loop: L });
+    }
+    // checkpoint & base guards
+    const cp = this.city.landmarks.checkpoint; for (const g of cp.post) this.spawnOfficer({ x: g.x, z: g.z, role: 'guard', guardYaw: Math.PI / 2, tag: 'checkpoint' });
+    const b = this.city.landmarks.base; this.spawnOfficer({ x: b.gate.x + 2, z: b.gate.z - 2, role: 'guard', guardYaw: 0, tag: 'base' });
+    this.spawnOfficer({ x: b.gate.x - 3, z: b.gate.z - 2, role: 'guard', guardYaw: 0, tag: 'base' });
+    if (this.city.baseLoop) for (let i = 0; i < 2; i++) { const p = this.city.baseLoop[i * 2]; this.spawnOfficer({ x: p.x, z: p.z, role: 'patrol', loop: this.city.baseLoop, tag: 'base' }); }
+    // patrolling jeeps
+    for (let i = 0; i < 2; i++) this.addJeep();
+  }
+
+  addJeep(chase = false, near = null) {
+    let opts = {};
+    if (near) { // nearest node far enough from player
+      let best = null, bd = 1e9; for (let i = 0; i < ROADS.length; i++) for (let j = 0; j < ROADS.length; j++) { const d = Math.hypot(ROADS[i] - near.x, ROADS[j] - near.z); if (d > 70 && d < bd) { bd = d; best = [i, j]; } }
+      if (best) opts = { i: best[0], j: best[1] };
+    }
+    const v = this.traffic.spawn('jeep', opts); v.police = true; v.chaseMode = chase; v.crew = 2; v.dismountT = 0; this.jeeps.push(v); return v;
+  }
+
+  // ---------- drone ----------
+  makeDrone() {
+    const g = new THREE.Group(); const mat = new THREE.MeshStandardMaterial({ color: 0x2a2d30, metalness: 0.6, roughness: 0.4 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.15, 0.5), mat); g.add(body);
+    this.rotors = [];
+    for (const [x, z] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.6), mat); arm.position.set(x / 2, 0, z / 2); arm.rotation.y = Math.atan2(x, z); g.add(arm);
+      const rot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.01, 12), new THREE.MeshBasicMaterial({ color: 0x444444, transparent: true, opacity: 0.4 })); rot.position.set(x, 0.08, z); g.add(rot); this.rotors.push(rot);
+    }
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.05), new THREE.MeshBasicMaterial({ color: 0xff2020 })); led.position.set(0, -0.08, 0.25); g.add(led); this.droneLed = led;
+    const light = new THREE.SpotLight(0xeef4ff, 0, 45, 0.32, 0.5, 1.2); light.castShadow = false; this.scene.add(light); this.scene.add(light.target);
+    const coneGeo = new THREE.ConeGeometry(6.5, 20, 24, 1, true); coneGeo.translate(0, -10, 0);
+    const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xdfe8ff, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    this.scene.add(g); this.scene.add(cone);
+    g.visible = false; cone.visible = false; light.visible = false;
+    this.drone = { mesh: g, light, cone, active: false, pos: new THREE.Vector3(), target: new THREE.Vector3(), t: 0, sees: false, h: 20 };
+  }
+  updateDrone(dt, ctx) {
+    const D = this.drone; const want = ctx.stars >= 3 || ctx.forceDrone;
+    if (want && !D.active) { D.active = true; const p = ctx.player.pos; D.pos.set(p.x + 80, 40, p.z + 80); }
+    if (!want && D.active) { D.pos.y += dt * 8; if (D.pos.y > 60) D.active = false; }
+    D.mesh.visible = D.cone.visible = D.light.visible = D.active;
+    if (!D.active) { D.sees = false; return; }
+    D.t += dt; const focus = this.lastSeen || ctx.player.pos;
+    const r = this.anySees ? 3 : 12; D.target.set(focus.x + Math.cos(D.t * 0.4) * r, D.h, focus.z + Math.sin(D.t * 0.4) * r);
+    D.pos.x = damp(D.pos.x, D.target.x, 0.9, dt); D.pos.z = damp(D.pos.z, D.target.z, 0.9, dt); D.pos.y = damp(D.pos.y, D.target.y, 0.6, dt);
+    D.mesh.position.copy(D.pos); D.mesh.rotation.y += dt * 0.3; for (const rr of this.rotors) rr.rotation.y += dt * 60;
+    D.mesh.position.y += Math.sin(D.t * 2) * 0.15; D.droneLed?.material.color.setHex(Math.sin(D.t * 8) > 0 ? 0xff2020 : 0x330000);
+    const gx = D.pos.x + Math.sin(D.t * 1.3) * 2, gz = D.pos.z + Math.cos(D.t * 1.1) * 2;
+    D.light.position.copy(D.pos); D.light.target.position.set(gx, 0, gz); D.light.intensity = 900 * (0.4 + ctx.night);
+    D.cone.position.copy(D.pos); D.cone.lookAt(gx, 0, gz); D.cone.rotateX(-Math.PI / 2); D.cone.scale.set(1, D.pos.y / 20, 1);
+    // detection: player inside spotlight footprint and not under cover / hidden / in crowd
+    const p = ctx.player.pos; const dh = Math.hypot(p.x - gx, p.z - gz);
+    D.sees = false;
+    if (dh < 6.5 && !ctx.player.hidden && !ctx.underCover && ctx.crowdDensity < 4) D.sees = this.city.los(D.pos.x, D.pos.y - 0.5, D.pos.z, p.x, p.y + 1.2, p.z, 1.5);
+    D.footprint = { x: gx, z: gz, r: 6.5 };
+  }
+
+  // ---------- roadblocks ----------
+  addRoadblock(near) {
+    let best = null, bd = 1e9;
+    for (const x of ROADS) for (const z of ROADS) { const d = Math.hypot(x - near.x, z - near.z); if (d > 40 && d < 120 && d < bd && !this.roadblocks.some(r => r.x === x && r.z === z)) { bd = d; best = { x, z }; } }
+    if (!best) return;
+    const m = new THREE.Group(); const lib = this.city.lib;
+    for (const [dx, dz, ry] of [[0, -RH - 3.5, Math.PI / 2], [0, RH + 3.5, Math.PI / 2], [-RH - 3.5, 0, 0], [RH + 3.5, 0, 0]]) {
+      const j = new THREE.Mesh(lib.jersey, this.city.M.jersey); j.position.set(best.x + dx, 0, best.z + dz); j.rotation.y = ry; j.scale.z = 1.4; j.castShadow = true; m.add(j);
+    }
+    this.scene.add(m);
+    const guards = [this.spawnOfficer({ x: best.x + 3, z: best.z + 3, role: 'guard', guardYaw: Math.atan2(near.x - best.x, near.z - best.z), tag: 'roadblock' }), this.spawnOfficer({ x: best.x - 3, z: best.z - 3, role: 'guard', guardYaw: Math.atan2(near.x - best.x, near.z - best.z) + 0.6, tag: 'roadblock' })];
+    this.roadblocks.push({ ...best, mesh: m, guards });
+  }
+  clearRoadblocks() { for (const r of this.roadblocks) { this.scene.remove(r.mesh); for (const g of r.guards) if (g) this.removeOfficer(g); } this.roadblocks = []; }
+
+  // ---------- events ----------
+  noise(x, z, radius, kind = 'noise') { this.noiseEvents.push({ x, z, radius, kind }); }
+  bark(o, type) { if (o.barkT > 0 || !this.barkCB) return; o.barkT = 4 + this.rnd() * 3; const arr = BARKS[type]; this.barkCB(o, arr[Math.floor(this.rnd() * arr.length)], type); }
+
+  // ---------- perception ----------
+  canSee(o, ctx, dt) {
+    const P = ctx.player; const p = P.pos; const dx = p.x - o.x, dz = p.z - o.z; const d = Math.hypot(dx, dz);
+    const chasing = o.state === 'chase';
+    let range = ctx.night > 0.5 ? (ctx.lit ? 24 : 13) : 30; if (P.anim.crouch > 0.5) range *= 0.72; if (ctx.disguised && !chasing) range *= 0.8;
+    if (chasing) range *= 1.3; if (d > range) return 0;
+    const ang = Math.abs(angleDiff(o.yaw, Math.atan2(dx, dz))); const fov = chasing ? FOV * 1.8 : FOV;
+    if (ang > fov && d > 1.6) return 0;
+    if (P.hidden) { if (P.hidden.full) return o.sawHide && d < 8 ? 1 : 0; if (d > 3.5) return 0; }
+    if (ctx.crowdDensity >= 4 && !(chasing && d < 4)) { if (d > 6) return 0; }
+    if (!this.city.los(o.x, o.y + 1.65, o.z, p.x, p.y + (P.anim.crouch > 0.5 ? 0.9 : 1.4), p.z)) return 0;
+    // visibility 0..1
+    let v = 1 - d / range * 0.6; if (ctx.crowdDensity >= 2) v *= 0.6; return v;
+  }
+
+  update(dt, ctx) {
+    this.tick++; const P = ctx.player; const p = P.pos;
+    let maxSus = 0; let sees = false; let arrestNear = false;
+    const tmp = this._tmp || (this._tmp = []);
+    // flow field toward player when chasing
+    this.flowT -= dt;
+    if (this.chasing && this.flowT <= 0) { this.flow.compute(p.x, p.z); this.flowT = 0.45; }
+    const noise = this.noiseEvents; this.noiseEvents = [];
+    if (P.noise > 0) noise.push({ x: p.x, z: p.z, radius: P.noise * (ctx.night > 0.5 ? 1.1 : 1), kind: 'player' });
+
+    for (let idx = 0; idx < this.officers.length; idx++) {
+      const o = this.officers[idx]; o.barkT -= dt; o.lookT -= dt;
+      // perception (staggered)
+      if ((this.tick + idx) % 3 === 0) o.vis = this.canSee(o, ctx, dt);
+      const vis = o.vis || 0; o.seesPlayer = vis > 0;
+      if (vis > 0) {
+        sees = true; this.lastSeen = { x: p.x, z: p.z, t: ctx.time };
+        if (o.state !== 'chase') {
+          const dist = Math.hypot(p.x - o.x, p.z - o.z);
+          const rate = (ctx.stars > 0 ? 2.5 : 1.0) * vis * (dist < 6 ? 3 : 1) * (ctx.disguised ? 0.45 : 1) * (P.sprinting ? 1.6 : 1) * (ctx.suspiciousAct ? 1.5 : 1);
+          o.sus = Math.min(1, o.sus + rate * dt * 0.9);
+          if (o.state !== 'suspicious') { o.state = 'suspicious'; this.bark(o, 'suspicious'); }
+          o.target = { x: p.x, z: p.z };
+          if (o.sus >= 1) this.startChase(o);
+        } else o.target = { x: p.x, z: p.z };
+        if (P.hidden && !P.hidden.full) o.sawHide = true;
+        if (P.hidden && P.hidden.full && Math.hypot(p.x - o.x, p.z - o.z) < 6) o.sawHide = true;
+      } else {
+        if (o.state === 'suspicious') { o.sus = Math.max(0, o.sus - dt * 0.18); if (o.sus <= 0 && !o.target) o.state = 'return'; }
+        else o.sus = Math.max(0, o.sus - dt * 0.3);
+      }
+      if (ctx.alertAll && o.state !== 'chase' && o.role !== 'guard' && Math.hypot(p.x - o.x, p.z - o.z) < 90) { o.state = 'search'; o.target = this.lastSeen ? { ...this.lastSeen } : { x: p.x, z: p.z }; o.searchT = 25; }
+      // hearing
+      if (o.state !== 'chase') for (const n of noise) {
+        const d = Math.hypot(n.x - o.x, n.z - o.z);
+        if (d < n.radius) {
+          if (n.kind === 'stone') { o.state = 'suspicious'; o.target = { x: n.x, z: n.z }; o.sus = Math.max(o.sus, 0.35); o.distracted = 6; this.bark(o, 'stone'); }
+          else if (o.state === 'patrol' || o.state === 'guard' || o.state === 'return') { o.state = 'suspicious'; o.target = { x: n.x + (this.rnd() - 0.5) * 4, z: n.z + (this.rnd() - 0.5) * 4 }; o.sus = Math.max(o.sus, 0.25); this.bark(o, 'suspicious'); }
+        }
+      }
+      maxSus = Math.max(maxSus, o.state === 'chase' ? 1 : o.sus);
+      this.think(o, dt, ctx);
+      if (o.state === 'chase' && Math.hypot(p.x - o.x, p.z - o.z) < 1.35 && Math.abs(p.y - o.y) < 1.2 && !P.ladder && !(P.hidden && P.hidden.full && !o.sawHide)) arrestNear = true;
+    }
+    // drone
+    this.updateDrone(dt, ctx);
+    if (this.drone.sees) { sees = true; this.lastSeen = { x: p.x, z: p.z, t: ctx.time }; if (!this.chasing) { const o = this.nearestOfficer(p, 120); if (o) this.startChase(o); } }
+    this.anySees = sees; this.detection = maxSus;
+    // global chase status
+    this.chasing = this.officers.some(o => o.state === 'chase');
+    if (arrestNear) this.arrest = Math.min(1, this.arrest + dt / 0.85); else this.arrest = Math.max(0, this.arrest - dt * 1.5);
+    this.updateJeeps(dt, ctx);
+    // render
+    this.crowd.update(ctx.camPos, dt, 90, 200);
+    for (const o of this.officers) {
+      const show = o.state === 'suspicious' || o.state === 'chase' || o.state === 'search';
+      o.icon.visible = show && !o.hidden; if (show) { o.icon.material = o.state === 'chase' ? this.icons.x : this.icons.q; o.icon.position.set(o.x, o.y + 2.35 + Math.sin(ctx.time * 5) * 0.05, o.z); }
+    }
+  }
+
+  nearestOfficer(p, maxD) { let best = null, bd = maxD; for (const o of this.officers) { const d = Math.hypot(o.x - p.x, o.z - p.z); if (d < bd && o.role !== 'guard') { bd = d; best = o; } } return best; }
+  startChase(o) {
+    if (o.state !== 'chase') this.bark(o, 'chase');
+    o.state = 'chase'; o.sus = 1;
+    if (!this.chasing) { this.chasing = true; this.flowT = 0; this.onChaseStart?.(o); }
+    // radio: nearby officers join
+    for (const q of this.officers) if (q !== o && q.state !== 'chase' && Math.hypot(q.x - o.x, q.z - o.z) < 45 && (q.role !== 'guard' || Math.hypot(q.x - q.home.x, q.z - q.home.z) < 30)) { q.state = 'chase'; q.sus = 1; }
+  }
+  loseTrack() { // called by wanted system when the player has escaped sight long enough
+    for (const o of this.officers) if (o.state === 'chase') { o.state = 'search'; o.target = this.lastSeen ? { x: this.lastSeen.x, z: this.lastSeen.z } : null; o.searchT = 18 + this.rnd() * 10; o.path = null; this.bark(o, 'lost'); }
+    this.chasing = false;
+  }
+  calmDown() { for (const o of this.officers) { if (o.state === 'chase' || o.state === 'search' || o.state === 'suspicious') { o.state = 'return'; o.sus = 0; o.path = null; } o.sawHide = false; } this.lastSeen = null; }
+
+  // ---------- behaviour ----------
+  moveTo(o, tx, tz, speed, dt, ctx) {
+    const dx = tx - o.x, dz = tz - o.z; const d = Math.hypot(dx, dz); if (d < 0.35) { o.speed = damp(o.speed, 0, 8, dt); return true; }
+    let mx = dx / d, mz = dz / d;
+    if (!this.nav.lineFree(o.x, o.z, tx, tz)) {
+      if (!o.path || o.repath <= 0 || o.pathGoal?.x !== tx || o.pathGoal?.z !== tz) {
+        if (this.nav.budget < 30000) { o.path = this.nav.findPath(o.x, o.z, tx, tz, 8000); o.pathGoal = { x: tx, z: tz }; }
+        o.repath = 1.5 + this.rnd();
+      }
+      o.repath -= dt;
+      const n = o.path && o.path[0];
+      if (n) { const px = n.x - o.x, pz = n.z - o.z; const pd = Math.hypot(px, pz); if (pd < 0.8 && o.path.length > 1) o.path.shift(); mx = px / (pd || 1); mz = pz / (pd || 1); }
+    }
+    this.steer(o, mx, mz, speed, dt, ctx); return false;
+  }
+  steer(o, mx, mz, speed, dt, ctx) {
+    // protester crowd slows / blocks
+    const near = this.people.near(o.x, o.z, 1.6, this._pn || (this._pn = []), a => a.kind === 'protester');
+    o.slow = clamp(1 - near.length * 0.17, 0.06, 1); o.blocked = near.length >= 5;
+    if (o.blocked && (o.state === 'chase' || o.state === 'search')) this.bark(o, 'blocked');
+    // separation from civilians & protesters (physical)
+    let sx = 0, sz = 0; const ns = this.people.near(o.x, o.z, 0.9, this._pn2 || (this._pn2 = []));
+    for (const a of ns) { const dx = o.x - a.x, dz = o.z - a.z; const d = Math.hypot(dx, dz) || 0.01; sx += dx / d * (0.9 - d); sz += dz / d * (0.9 - d); }
+    for (const q of this.officers) { if (q === o) continue; const dx = o.x - q.x, dz = o.z - q.z; const d2 = dx * dx + dz * dz; if (d2 < 0.64 && d2 > 0) { const d = Math.sqrt(d2); sx += dx / d * (0.8 - d); sz += dz / d * (0.8 - d); } }
+    const sp = speed * o.slow;
+    o.vx = damp(o.vx, mx * sp + sx * 3, 8, dt); o.vz = damp(o.vz, mz * sp + sz * 3, 8, dt);
+    const nx = o.x + o.vx * dt, nz = o.z + o.vz * dt;
+    if (this.city.navFree(nx, o.z)) o.x = nx; if (this.city.navFree(o.x, nz)) o.z = nz;
+    ctx.traffic && this.traffic.pushOut(o, 0.3);
+    o.speed = Math.hypot(o.vx, o.vz);
+    if (o.speed > 0.3) o.yaw = dampAngle(o.yaw, Math.atan2(o.vx, o.vz), 7, dt);
+  }
+
+  think(o, dt, ctx) {
+    const P = ctx.player.pos; o.y = this.city.baseGround(o.x, o.z); const an = o.anim;
+    switch (o.state) {
+      case 'patrol': {
+        if (!o.loop) { o.state = 'guard'; break; }
+        const t = o.loop[o.li]; if (this.moveTo(o, t.x, t.z, 1.35, dt, ctx)) { o.li = (o.li + 1) % o.loop.length; o.lookT = this.rnd() < 0.25 ? 2.5 : 0; }
+        if (o.lookT > 0) { o.speed = 0; o.yaw += Math.sin(ctx.time * 1.3 + o.slot) * dt * 0.8; }
+        break;
+      }
+      case 'guard': {
+        this.moveTo(o, o.home.x, o.home.z, 1.3, dt, ctx);
+        if (o.speed < 0.2) o.yaw = dampAngle(o.yaw, o.guardYaw + Math.sin(ctx.time * 0.5 + o.slot) * 0.9, 2, dt);
+        break;
+      }
+      case 'suspicious': {
+        if (o.target) {
+          const d = Math.hypot(o.target.x - o.x, o.target.z - o.z);
+          if (o.vis > 0) { o.speed = damp(o.speed, 0, 6, dt); o.yaw = dampAngle(o.yaw, Math.atan2(P.x - o.x, P.z - o.z), 5, dt); if (Math.hypot(P.x - o.x, P.z - o.z) > 5) this.moveTo(o, o.target.x, o.target.z, 1.1, dt, ctx); }
+          else if (d > 1.2) this.moveTo(o, o.target.x, o.target.z, 2.2, dt, ctx);
+          else { o.target = null; o.searchT = 6; o.state = 'search'; }
+        } else o.state = 'return';
+        break;
+      }
+      case 'chase': {
+        const d = Math.hypot(P.x - o.x, P.z - o.z);
+        let mx = 0, mz = 0;
+        if (d < 10 && this.nav.lineFree(o.x, o.z, P.x, P.z)) { mx = (P.x - o.x) / d; mz = (P.z - o.z) / d; }
+        else if (this.flow.valid && this.lastSeen) { const dir = this.flow.dir(o.x, o.z, this._dir || (this._dir = { x: 0, z: 0 })); if (dir) { mx = dir.x; mz = dir.z; } }
+        if (!this.anySees && this.lastSeen) { // run to last seen
+          if (this.moveTo(o, this.lastSeen.x, this.lastSeen.z, 5.0, dt, ctx)) { o.state = 'search'; o.searchT = 15; o.target = null; }
+        } else if (mx || mz) this.steer(o, mx, mz, d < 3 ? 4.2 : 5.5, dt, ctx);
+        else this.moveTo(o, P.x, P.z, 5.5, dt, ctx);
+        break;
+      }
+      case 'search': {
+        o.searchT -= dt;
+        if (!o.target || this.moveTo(o, o.target.x, o.target.z, 2.6, dt, ctx)) {
+          const base = this.lastSeen || o.home; let tries = 0;
+          do { o.target = { x: base.x + (this.rnd() - 0.5) * 36, z: base.z + (this.rnd() - 0.5) * 36 }; } while (!this.city.navFree(o.target.x, o.target.z) && ++tries < 10);
+          o.lookT = 1.2;
+        }
+        if (o.lookT > 0) { o.yaw += dt * 1.8; o.speed = 0; }
+        if (o.searchT <= 0) { o.state = 'return'; o.path = null; this.bark(o, 'lost'); }
+        break;
+      }
+      case 'return': {
+        const t = o.role === 'patrol' && o.loop ? o.loop[o.li] : o.home;
+        if (this.moveTo(o, t.x, t.z, 1.6, dt, ctx)) o.state = o.role === 'patrol' ? 'patrol' : 'guard';
+        o.sus = Math.max(0, o.sus - dt * 0.2);
+        break;
+      }
+    }
+    an.speed = o.speed; an.phase += dt * (o.speed < 0.1 ? 0 : 2.4 + o.speed * 1.55); an.crouch = 0;
+    an.phone = damp(an.phone || 0, o.state === 'search' && o.lookT > 0 ? 1 : 0, 3, dt);
+  }
+
+  updateJeeps(dt, ctx) {
+    const P = ctx.player.pos;
+    for (const j of this.jeeps) {
+      j.chase = (ctx.stars >= 2 && this.lastSeen) ? this.lastSeen : null; j.sirens = !!j.chase;
+      // stuck because of protesters?
+      const n = this.people.near(j.pos.x, j.pos.z, 4.5, this._jn || (this._jn = []), a => a.kind === 'protester').length;
+      j.surrounded = n >= 6;
+      if (j.chase && j.crew > 0 && (j.stopFor || j.surrounded) && Math.hypot(j.pos.x - P.x, j.pos.z - P.z) < 30) { j.dismountT += dt; if (j.dismountT > 2.5 && !j.surrounded) { j.dismountT = 0; j.crew--; const o = this.spawnOfficer({ x: j.pos.x + Math.cos(j.yaw) * 2, z: j.pos.z - Math.sin(j.yaw) * 2, role: 'responder' }); if (o) { o.state = 'chase'; o.tempo = true; } } }
+    }
+    this.traffic.flash(ctx.time, this.jeeps.some(j => j.sirens));
+  }
+
+  spawnResponders(n, near) {
+    const r = this.rnd; let made = 0;
+    for (let k = 0; k < 40 && made < n; k++) {
+      const a = r() * Math.PI * 2, d = 45 + r() * 35; const x = near.x + Math.cos(a) * d, z = near.z + Math.sin(a) * d;
+      if (!this.city.navFree(x, z) || this.city.ground[this.city.cellIndex(x, z)] > 2) continue;
+      const o = this.spawnOfficer({ x, z, role: 'responder' }); if (o) { o.state = 'search'; o.target = { x: near.x, z: near.z }; o.searchT = 40; made++; }
+    }
+  }
+  dismissResponders(p) {
+    for (const o of [...this.officers]) if (o.role === 'responder' && o.state !== 'chase' && Math.hypot(o.x - p.x, o.z - p.z) > 35) this.removeOfficer(o);
+    for (const j of [...this.jeeps]) if (j.extra && Math.hypot(j.pos.x - p.x, j.pos.z - p.z) > 60) { this.scene.remove(j.mesh); this.traffic.vehicles.splice(this.traffic.vehicles.indexOf(j), 1); this.jeeps.splice(this.jeeps.indexOf(j), 1); }
+  }
+
+  // for the HUD minimap
+  coneInfo() { return this.officers.map(o => ({ x: o.x, z: o.z, yaw: o.yaw, state: o.state, range: o.state === 'chase' ? 30 : 22 })); }
+}

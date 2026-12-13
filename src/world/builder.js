@@ -21,7 +21,7 @@ export class GeoBucket {
     const len = uLen ?? Math.hypot(bx - ax, bz - az);
     const u0 = uOff / tileW, u1 = (uOff + len) / tileW; const v0 = (y0 - vBase) / tileH, v1 = (y1 - vBase) / tileH;
     // make u increase left->right when looking at the face from outside
-    const rightX = -nz, rightZ = nx; const dot = (bx - ax) * rightX + (bz - az) * rightZ;
+    const rightX = nz, rightZ = -nx; const dot = (bx - ax) * rightX + (bz - az) * rightZ;
     let A = [ax, az], B = [bx, bz]; if (dot < 0) { A = [bx, bz]; B = [ax, az]; }
     this.quad([[A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]]], [nx, 0, nz], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
   }
