@@ -29,7 +29,7 @@ export class Game {
     progress(0.05, 'מכינים את המנוע…'); await tick();
     this.R = new Renderer(document.getElementById('app'));
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 400);
+    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.15, 400);
     const pv = new THREE.Vector3(); this.camera.userData.project = (x, y, z) => pv.set(x, y, z).project(this.camera);
     this.env = new Environment(this.scene);
     progress(0.1, 'מציירים אבן ירושלמית וטיח…'); await tick();

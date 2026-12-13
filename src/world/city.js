@@ -163,7 +163,7 @@ export class City {
 
   buildGroundAndRoads() {
     const ex = 900; // outer terrain
-    const outer = new GeoBucket(); outer.hquad(-ex, ex, -ex, ex, -0.02, true, 10);
+    const outer = new GeoBucket(); outer.hquad(-ex, ex, -ex, ex, -0.35, true, 10);
     const m = new THREE.Mesh(outer.toGeometry(), this.M.dirt); m.receiveShadow = true; this.group.add(m);
     // city base asphalt (under everything inside walls)
     const R = ROADS;
@@ -190,10 +190,10 @@ export class City {
       this.markRect(this.ground, x - RH, x + RH, z - RH, z + RH, 0);
       const cw = this.geo(x, z, 'crosswalk');
       // 4 crosswalks just outside the intersection
-      cw.quad([[x - RH, 0.02, z - RH - 3], [x + RH, 0.02, z - RH - 3], [x + RH, 0.02, z - RH - 0.2], [x - RH, 0.02, z - RH - 0.2]], [0, 1, 0], [[0, 0], [2.5, 0], [2.5, 1], [0, 1]]);
-      cw.quad([[x - RH, 0.02, z + RH + 0.2], [x + RH, 0.02, z + RH + 0.2], [x + RH, 0.02, z + RH + 3], [x - RH, 0.02, z + RH + 3]], [0, 1, 0], [[0, 0], [2.5, 0], [2.5, 1], [0, 1]]);
-      cw.quad([[x - RH - 3, 0.02, z - RH], [x - RH - 0.2, 0.02, z - RH], [x - RH - 0.2, 0.02, z + RH], [x - RH - 3, 0.02, z + RH]], [0, 1, 0], [[0, 0], [0, 1], [2.5, 1], [2.5, 0]]);
-      cw.quad([[x + RH + 0.2, 0.02, z - RH], [x + RH + 3, 0.02, z - RH], [x + RH + 3, 0.02, z + RH], [x + RH + 0.2, 0.02, z + RH]], [0, 1, 0], [[0, 0], [0, 1], [2.5, 1], [2.5, 0]]);
+      cw.quad([[x - RH, 0.03, z - RH - 3], [x + RH, 0.03, z - RH - 3], [x + RH, 0.03, z - RH - 0.2], [x - RH, 0.03, z - RH - 0.2]], [0, 1, 0], [[0, 0], [2.5, 0], [2.5, 1], [0, 1]]);
+      cw.quad([[x - RH, 0.03, z + RH + 0.2], [x + RH, 0.03, z + RH + 0.2], [x + RH, 0.03, z + RH + 3], [x - RH, 0.03, z + RH + 3]], [0, 1, 0], [[0, 0], [2.5, 0], [2.5, 1], [0, 1]]);
+      cw.quad([[x - RH - 3, 0.03, z - RH], [x - RH - 0.2, 0.03, z - RH], [x - RH - 0.2, 0.03, z + RH], [x - RH - 3, 0.03, z + RH]], [0, 1, 0], [[0, 0], [0, 1], [2.5, 1], [2.5, 0]]);
+      cw.quad([[x + RH + 0.2, 0.03, z - RH], [x + RH + 3, 0.03, z - RH], [x + RH + 3, 0.03, z + RH], [x + RH + 0.2, 0.03, z + RH]], [0, 1, 0], [[0, 0], [0, 1], [2.5, 1], [2.5, 0]]);
       this.crossings.push({ x, z });
     }
     // entrance road (west) at z=-40 to beyond the city wall
