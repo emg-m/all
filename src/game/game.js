@@ -4,7 +4,7 @@ import { Renderer } from '../engine/renderer.js';
 import { Environment } from '../engine/sky.js';
 import { Input } from '../engine/input.js';
 import { Audio } from '../engine/audio.js';
-import { City, ROADS, LANDMARK_NAMES } from '../world/city.js';
+import { City, ROADS, RH, LANDMARK_NAMES } from '../world/city.js';
 import { Nav } from '../world/nav.js';
 import { Traffic } from '../world/traffic.js';
 import { makePartGeometries, partMaterials } from '../chars/body.js';
@@ -17,6 +17,7 @@ import { Protest } from './protest.js';
 import { MAIN, SIDE } from './missions.js';
 import { UI } from '../ui/ui.js';
 import { Driving } from './driving.js';
+import { Jail } from './jail.js';
 import { outfit } from '../chars/body.js';
 import { clamp } from '../engine/util.js';
 
@@ -26,7 +27,7 @@ const DISGUISES = ['disguise1', 'disguise2', 'disguise3'];
 
 export class Game {
   async boot(progress) {
-    this.settings = Object.assign({ quality: 'medium', sens: 1, invertY: false, master: 0.8, music: 0.55, sfx: 0.9, camera: 'third', fps: false }, JSON.parse(localStorage.getItem(SET_KEY) || '{}'));
+    this.settings = Object.assign({ quality: 'medium', sens: 1, invertY: false, master: 0.8, music: 0.4, sfx: 0.9, camera: 'third', fps: false }, JSON.parse(localStorage.getItem(SET_KEY) || '{}'));
     const q = new URLSearchParams(location.search); if (q.get('q')) this.settings.quality = q.get('q');
     progress(0.05, 'מכינים את המנוע…'); await tick();
     this.R = new Renderer(document.getElementById('app'));
@@ -53,6 +54,7 @@ export class Game {
     this.driving = new Driving(this);
     this.traffic.onSpawnOpen = v => this.people.add({ kind: 'rider', outfit: outfit('civ', Math.random), x: v.pos.x, z: v.pos.z, yaw: v.yaw });
     this.traffic.onRemoveRider = a => { a.dead = true; };
+    this.jail = new Jail(this);
     progress(0.86, 'מפזרים אנשים ברחובות…'); await tick();
     this.populate();
     this.R.setup(this.scene, this.camera);
@@ -87,6 +89,7 @@ export class Game {
     for (let i = 0; i < 2; i++) this.traffic.spawn('bus');
     const st = L.station; this.traffic.spawn('bus', { parked: true, x: st.bays[0].x, z: st.bays[0].z, ry: Math.PI / 2 }); this.traffic.spawn('bus', { parked: true, x: st.bays[2].x, z: st.bays[2].z, ry: Math.PI / 2 });
     for (const p of L.base.parking) this.traffic.spawn('jeep', { parked: true, x: p.x, z: p.z, ry: 0 });
+    this.jail.populate();
   }
 
   // ---------- settings ----------
@@ -107,13 +110,14 @@ export class Game {
     ui.handlers = {
       click: () => this.audio.ui('click'),
       newGame: () => { localStorage.removeItem(SAVE_KEY); this.state.mainIndex = 0; this.state.rep = 0; this.state.sideDone = {}; this.state.protestUnlocked = false; this.protest.reputation = 0; this.player.setOutfit('default'); this.enterPlay(); this.startMain(0); },
-      continue: () => { this.load(); this.enterPlay(); if (this.state.mainIndex < MAIN.length) this.startMain(this.state.mainIndex); else this.freeRoamAt(); },
+      continue: () => { this.load(); this.enterPlay(); if (this._loadJailed) this.jail.imprison(); else if (this.state.mainIndex < MAIN.length) this.startMain(this.state.mainIndex); else this.freeRoamAt(); },
       resume: () => this.enterPlay(),
       quit: () => { this.save(); this.cleanupMission(); this.state.mode = 'menu'; this.ui.showHUD(false); this.ui.showMenu(true, { hasSave: true }); this.input.exitLock(); },
       getSettings: () => this.settings, setSettings: s => this.applySettings(s),
       startSide: id => this.startSide(id), cancelSide: () => this.endSide(false),
     };
     this.ui.el('btn-retry').onclick = () => { this.audio.ui('click'); this.retry(); };
+    this.ui.el('btn-jail').onclick = () => { this.audio.ui('click'); if (this.mission) this.cleanupMission(); this.jail.imprison(); };
     this.ui.el('btn-arrest-menu').onclick = () => { this.audio.ui('click'); this.ui.hideArrest(); this.wanted.reset(); this.police.calmDown(); this.police.arrest = 0; this.ui.handlers.quit(); };
   }
 
@@ -151,7 +155,8 @@ export class Game {
     for (const l of m.ladders || []) { const i = this.city.ladders.indexOf(l); if (i >= 0) this.city.ladders.splice(i, 1); }
     for (const o of m.objects || []) this.scene.remove(o);
     for (const v of m.vehicles || []) { this.scene.remove(v.mesh); const i = this.traffic.vehicles.indexOf(v); if (i >= 0) this.traffic.vehicles.splice(i, 1); }
-    if (m.friend) this.people.remove(m.friend);
+    if (m.friend && !m.keepFriend) this.people.remove(m.friend);
+    m.def.cleanup?.(this, m);
     this.mission = null; this.ui.item('');
     if (this.player.boarded) this.unboardBus();
   }
@@ -202,9 +207,11 @@ export class Game {
     if (this.mission) this.startMain(this.mission.i); else { this.freeRoamAt(); }
   }
   arrested() {
-    this.state.mode = 'arrested'; this.audio.ui('arrest'); this.input.exitLock();
+    this.state.mode = 'arrested'; this.audio.ui('arrest'); this.input.exitLock(); if (this.driving.active) this.driving.exit(true);
     const lines = ['השוטר מנומס, אבל נחוש: "בוא איתנו, בחור."', 'נעצרת. הג\'יפ כבר מחכה בפינה.', 'לפעמים צריך לדעת מתי להסתתר.'];
-    this.ui.showArrest(lines[Math.floor(Math.random() * lines.length)]);
+    const story = this.mission?.def.jailOnArrest;
+    if (!this.mission || story) this.ui.showArrest(lines[Math.floor(Math.random() * lines.length)] + ' נשלחת לכלא 4.', { jail: true, retryLabel: this.mission ? 'נסה שוב את המשימה' : 'לוותר ולחזור הביתה' });
+    else this.ui.showArrest(lines[Math.floor(Math.random() * lines.length)], { jail: false });
   }
 
   // side missions
@@ -242,6 +249,18 @@ export class Game {
     this.makeLadderMesh(wx, wz, 0, B.h, F.ry); this.city.ladders.push(l); this.mission.ladders.push(l);
     return l;
   }
+  // nearest curbside parking spot to (x,z), facing the traffic direction
+  curbNear(x, z) {
+    let best = null;
+    for (const r of ROADS) for (const horiz of [true, false]) for (const side of [1, -1]) {
+      const along = horiz ? x : z; const nearest = ROADS.reduce((b, q) => Math.abs(q - along) < Math.abs(b - along) ? q : b, ROADS[0]);
+      let a = along; if (Math.abs(nearest - a) < 12) a = nearest + (a >= nearest ? 12 : -12);
+      const off = side * (RH - 0.95); const px = horiz ? a : r + off, pz = horiz ? r + off : a; const d = Math.hypot(px - x, pz - z);
+      if (!best || d < best.d) best = { d, x: px, z: pz, ry: horiz ? (side > 0 ? -Math.PI / 2 : Math.PI / 2) : (side > 0 ? 0 : Math.PI) };
+    }
+    for (const v of [...this.traffic.vehicles]) if (v.curb && Math.hypot(v.pos.x - best.x, v.pos.z - best.z) < 6) this.traffic.remove(v);
+    return { x: best.x, z: best.z, ry: best.ry };
+  }
   spawnParkedBus(bay) { const v = this.traffic.spawn('bus', { parked: true, x: bay.x, z: bay.z, ry: bay.ry }); this.mission.vehicles.push(v); return v; }
   spawnParkedJeep(x, z, ry) { const v = this.traffic.spawn('jeep', { parked: true, x, z, ry }); this.mission.vehicles.push(v); return v; }
   boardBus(bus) {
@@ -254,7 +273,7 @@ export class Game {
   // ---------- saving ----------
   save() {
     const s = this.state; const p = this.player.pos;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, mainIndex: s.mainIndex, rep: s.rep, sideDone: s.sideDone, hours: s.hours, pos: [p.x, p.y, p.z], outfit: this.player.outfitKey, protestUnlocked: s.protestUnlocked, inMission: !!this.mission }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, mainIndex: s.mainIndex, rep: s.rep, sideDone: s.sideDone, hours: s.hours, pos: [p.x, p.y, p.z], outfit: this.player.outfitKey, protestUnlocked: s.protestUnlocked, inMission: !!this.mission, jailed: this.jail.imprisoned && !this.mission }));
   }
   load() {
     try {
@@ -262,6 +281,7 @@ export class Game {
       Object.assign(this.state, { mainIndex: d.mainIndex || 0, rep: d.rep || 0, sideDone: d.sideDone || {}, hours: d.hours ?? 9.5, protestUnlocked: !!d.protestUnlocked });
       this.protest.reputation = this.state.rep; if (d.outfit) this.player.setOutfit(d.outfit);
       if (d.pos) this.player.teleport(d.pos[0], d.pos[2], 0, d.pos[1]);
+      this._loadJailed = !!d.jailed;
     } catch (e) { console.warn('save corrupt', e); }
   }
 
@@ -276,11 +296,12 @@ export class Game {
     }
     if (this.side?.def.interacts) for (const it of this.side.def.interacts(this.side.state, this)) consider(it, () => this.side.def.onInteract(this, this.side.state, it));
     if (best) return best;
+    if (this.jail.insideOrOnWall()) { for (const it of this.jail.interacts()) consider(it, it.cb || (() => {})); if (best) return best; }
     // friends' houses: change clothes
     for (const k of ['friend1', 'friend2', 'friend3']) { const f = this.city.landmarks[k]; if (f) consider({ x: f.door.x, z: f.door.z, radius: 2.4, label: this.disguiseCD > 0 ? `החבר צריך עוד ${Math.ceil(this.disguiseCD)} שנ'` : 'להחליף בגדים אצל חבר' }, () => { if (this.disguiseCD > 0) return; this.disguiseCD = 60; const opts = DISGUISES.filter(d => d !== this.player.outfitKey); this.applyDisguise(opts[Math.floor(Math.random() * opts.length)]); }); }
     if (best) return best;
     const b = this.player.nearestBuiltin(); if (b) return { label: b.label, cb: () => this.player.doInteractBuiltin(b) };
-    const v = this.driving.canEnter(); if (v) return { label: `F / E · ${v.hasDriver && !v.parked ? 'לבקש טרמפ מה' : 'לקחת את ה'}${v.name}`, cb: () => this.driving.enter(v) };
+    const v = this.driving.canEnter(); if (v) return { key: 'F', label: `${v.hasDriver && !v.parked ? 'לבקש טרמפ מה' : 'לקחת את ה'}${v.name}`, cb: () => this.driving.enter(v) };
     return null;
   }
 
@@ -343,7 +364,7 @@ export class Game {
         else if (inp.hit('vehicle')) { const v = D.canEnter(); if (v) D.enter(v); }
         if (inp.hit('throw')) { if (P.throwStone(this.rig.aimDir())) this.audio.whoosh(); }
         if (inp.hit('protest')) this.tryProtest();
-      } else { this.curInteract = D.active ? { label: `${D.v.name} · ${Math.round(D.v.speed * 3.6)} קמ"ש · F לרדת` } : null; if (active && D.active && inp.hit('protest')) this.tryProtest(); }
+      } else { this.curInteract = D.active && Math.abs(D.v.vel.x) < 4 ? { key: 'F', label: 'לרדת מה' + D.v.name } : null; if (active && D.active && inp.hit('protest')) this.tryProtest(); }
     }
     // world systems
     const ctxBase = { player: P, time: this.state.time, camPos: this.camera.position };
@@ -355,11 +376,13 @@ export class Game {
       const dens = this.people.density(P.pos.x, P.pos.z, 2.6) ;
       let under = false; for (const c of this.city.covers) if ((c.x - P.pos.x) ** 2 + (c.z - P.pos.z) ** 2 < c.r * c.r) { under = true; break; }
       const b = this.city.landmarks.base.inside; const inBase = P.pos.x > b.x0 && P.pos.x < b.x1 && P.pos.z > b.z0 && P.pos.z < b.z1;
-      const pctx = { ...ctxBase, night, lit, crowdDensity: dens, underCover: under || P.pos.y < -1, stars: this.wanted.stars, disguised: P.outfitKey !== 'default', suspiciousAct: this.susT > 0 || inBase, traffic: true, reckless: this.driving.reckless };
+      const prisonerOut = P.outfitKey === 'prisoner' && !this.jail.insideOrOnWall();
+      const pctx = { ...ctxBase, night, lit, crowdDensity: dens, invisible: this.jail.legit(), underCover: under || P.pos.y < -1, stars: this.wanted.stars, disguised: P.outfitKey !== 'default', suspiciousAct: this.susT > 0 || inBase || prisonerOut, traffic: true, reckless: this.driving.reckless };
       this.police.update(dt, pctx);
       if (inBase && this.police.anySees && this.wanted.stars < 3) this.wanted.set(3);
       this.wanted.update(dt, { player: P, crowdDensity: dens });
       this.protest.update(dt, { ...ctxBase });
+      this.jail.update(dt);
       this.crowdInfo = dens;
       if (this.driving.active && this.wanted.stars > 0) { // pinned by a jeep
         const v = this.driving.v; let pin = false; for (const j of this.police.jeeps) if (Math.hypot(j.pos.x - v.pos.x, j.pos.z - v.pos.z) < (j.len + v.len) / 2 + 0.8 && v.speed < 2.5) pin = true;
@@ -416,6 +439,7 @@ export class Game {
   // ---------- UI state builders ----------
   objectiveText() {
     const m = this.mission; if (m && m.steps && m.steps[m.stepIdx]) return m.steps[m.stepIdx].text; if (m) return m.def.title;
+    if (this.jail.imprisoned) return 'כלא 4: ברח מהכלא – או חכה לשחרור על הדרגש';
     if (this.state.mainIndex < MAIN.length) return `המשימה הבאה: "${MAIN[this.state.mainIndex].title}" · Enter כדי להתחיל`;
     return 'הסיפור הסתיים. אפשר להמשיך להסתובב בעיר ולשחק משימות צד (Tab).';
   }
@@ -432,7 +456,7 @@ export class Game {
     return { missionTitle: m ? `משימה ${m.i + 1}: ${m.def.title}` : this.side ? 'משחק חופשי' : 'משחק חופשי', objective: this.objectiveText(), progress,
       stars: this.wanted.stars, detection: this.police.detection, lost: this.wanted.lost, stamina: P.stamina, exhausted: P.exhausted,
       protestUnlocked: this.state.protestUnlocked, protestState: pr.state, protestCD: pr.cooldown, protestCDMax: pr.cooldownMax, protestSize: pr.size, protestCount: pr.activeCount(),
-      prompt: this.curInteract?.label || null, arrest: this.police.arrest, hours: this.state.hours, night: this.env.night, hidden: P.hidden && !P.boarded };
+      vehicle: this.driving.active ? { name: this.driving.v.name, kmh: Math.round(Math.abs(this.driving.v.vel.x) * 3.6), damage: Math.min(1, (this.driving.v.damage || 0) / 4) } : null, prompt: this.curInteract?.label || null, promptKey: this.curInteract?.key || 'E', arrest: this.police.arrest, hours: this.state.hours, night: this.env.night, hidden: P.hidden && !P.boarded };
   }
   miniState() {
     return { mapImage: this.city.mapCanvas, px: this.player.pos.x, pz: this.player.pos.z, pyaw: this.player.yaw, camYaw: this.rig.mode === 'cine' ? this.rig.cineYaw : this.rig.yaw, cones: this.police.coneInfo(), jeeps: this.police.jeeps.map(j => ({ x: j.pos.x, z: j.pos.z })), markers: this.markers(), stars: this.wanted.stars, drone: this.police.drone.active ? this.police.drone.footprint : null };

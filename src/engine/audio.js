@@ -1,6 +1,6 @@
 // Procedural WebAudio: footsteps, siren, radio, ambience (city/birds/crickets), crowd, UI cues and adaptive music
 export class Audio {
-  constructor() { this.ctx = null; this.vol = { master: 0.8, music: 0.55, sfx: 0.9 }; this.started = false; this.stars = 0; this.night = 0; this.crowd = 0; this.siren = 0; this.musicOn = true; this.nextBeat = 0; this.step16 = 0; this.chord = 0; }
+  constructor() { this.ctx = null; this.vol = { master: 0.8, music: 0.4, sfx: 0.9 }; this.started = false; this.stars = 0; this.night = 0; this.crowd = 0; this.siren = 0; this.musicOn = true; this.nextBeat = 0; this.step16 = 0; this.chord = 0; }
 
   start() {
     if (this.started) { this.ctx.resume?.(); return; }

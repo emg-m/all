@@ -333,7 +333,7 @@ export class Traffic {
   nearestEnterable(p, maxD = 3.2) {
     let best = null, bd = maxD;
     for (const v of this.vehicles) {
-      if (v.type === 'bus' && !v.parked) continue;
+      if ((v.type === 'bus' && !v.parked) || v.noEnter || v.scripted) continue;
       const dx = p.x - v.pos.x, dz = p.z - v.pos.z; if (Math.abs(dx) > 9 || Math.abs(dz) > 9) continue;
       const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); const a = clamp(dx * fx + dz * fz, -v.len / 2, v.len / 2);
       const d = Math.hypot(dx - fx * a, dz - fz * a) - v.wid / 2; if (d < bd && v.speed < 6) { bd = d; best = v; }

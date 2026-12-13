@@ -135,3 +135,11 @@ table.keys td.k { font-weight: 900; color: #e6c983; white-space: nowrap; directi
 @keyframes roll { from { transform: translateY(70vh); } to { transform: translateY(-110vh); } }
 #fps { position: fixed; top: 4px; left: 6px; font: 12px monospace; color: #9f9; z-index: 50; direction: ltr; }
 #clickstart { position: absolute; left: 50%; top: 55%; transform: translateX(-50%); background: rgba(0,0,0,.75); padding: 10px 18px; border-radius: 10px; font-size: 16px; pointer-events: none; }
+
+#speedo { position: absolute; right: 250px; bottom: 26px; width: 128px; padding: 8px 10px 10px; background: rgba(0,0,0,.6); border-radius: 14px; text-align: center; opacity: 0; transform: translateY(12px); transition: opacity .3s, transform .3s; pointer-events: none; }
+#speedo.show { opacity: 1; transform: none; }
+#speedo-val { font-size: 38px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; direction: ltr; }
+#speedo-unit { font-size: 12px; opacity: .7; }
+#speedo-name { font-size: 14px; font-weight: 700; margin-top: 4px; color: #ffd36a; }
+#speedo-dmg { height: 5px; margin-top: 6px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; direction: ltr; }
+#speedo-dmg-fill { height: 100%; width: 100%; background: #5bd46a; transition: width .3s; }

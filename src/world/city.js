@@ -17,12 +17,12 @@ const CHUNK = 160, NCH = 4;
 const STYLES = ['stone', 'stone', 'stoneDark', 'plaster', 'plaster2'];
 const SPECIAL = {
   '3,3': 'yeshiva', '4,3': 'beitmidrash', '2,4': 'shtiebel', '4,4': 'mikveh', '3,2': 'market', '5,1': 'station',
-  '1,5': 'park', '6,5': 'hall', '6,0': 'base', '1,4': 'home', '0,2': 'chavruta', '2,1': 'friend1', '5,4': 'friend2', '4,6': 'friend3',
+  '1,5': 'park', '6,5': 'hall', '6,0': 'base', '5,0': 'jail', '2,5': 'garage', '1,4': 'home', '0,2': 'chavruta', '2,1': 'friend1', '5,4': 'friend2', '4,6': 'friend3',
 };
 export const LANDMARK_NAMES = {
   yeshiva: 'הישיבה הגדולה', beitmidrash: 'בית המדרש', shtiebel: 'השטיבלך', mikveh: 'המקווה', market: 'השוק', station: 'התחנה המרכזית',
   park: 'הפארק', hall: 'אולמי שמחה', base: 'בסיס מ"צ', home: 'הבית', chavruta: 'בית החברותא', checkpoint: 'מחסום מ"צ',
-  friend1: 'בית של ברוך', friend2: 'בית של נחמן', friend3: 'בית של זלמן',
+  friend1: 'בית של ברוך', friend2: 'בית של נחמן', friend3: 'בית של זלמן', jail: 'כלא 4', garage: 'המוסך של שלמה',
 };
 
 export class City {
@@ -226,16 +226,18 @@ export class City {
     const t = b.type;
     if (t === 'park') return this.buildPark(b);
     if (t === 'base') return this.buildBase(b);
+    if (t === 'jail') return this.buildJail(b);
     this.slab(b, t === 'market' || t === 'station' || t === 'yeshiva' || t === 'hall' ? 'paving' : 'paving');
     if (t === 'edge') return this.buildEdge(b);
     if (t === 'market') return this.buildMarket(b);
     if (t === 'station') return this.buildStation(b);
     if (t === 'yeshiva') return this.buildYeshiva(b);
     if (t === 'hall') return this.buildHall(b);
-    this.buildResidential(b, ['beitmidrash', 'shtiebel', 'mikveh'].includes(t));
+    if (t !== 'garage') this.buildResidential(b, ['beitmidrash', 'shtiebel', 'mikveh'].includes(t));
     if (t === 'beitmidrash') this.buildBeitMidrash(b);
     if (t === 'shtiebel') this.buildSmallLandmark(b, 'shtiebel', 'שטיבלך', 'בית תפילה', 0x2c4a6e, true);
     if (t === 'mikveh') this.buildSmallLandmark(b, 'mikveh', 'מקווה', 'שעות פתיחה בשלט', 0x3d6b6b, false);
+    if (t === 'garage') { this.buildResidential(b, true); this.buildSmallLandmark(b, 'garage', 'המוסך של שלמה', 'תיקונים · פחחות · חשמל רכב', 0x6b4a2c, false); }
   }
 
   // perimeter ring of buildings. opts.gaps: {n,s,e,w}: array of gap centers (relative 0..1) or count
@@ -647,13 +649,88 @@ export class City {
     this.baseLoop = [{ x: b.x0 + 8, z: b.z0 + 24 }, { x: b.x1 - 8, z: b.z0 + 24 }, { x: b.x1 - 8, z: b.z1 - 8 }, { x: b.x0 + 30, z: b.z1 - 8 }];
   }
 
+  // military prison "כלא 4": walled compound, cage cell block, yard, laundry with a truck, kitchen, towers with searchlights
+  buildJail(b) {
+    this.slab(b, 'dirt'); const r = this.rnd;
+    const X0 = b.x0 + 1, X1 = b.x1 - 1, Z0 = b.z0 + 1, Z1 = b.z1 - 1, cx = b.cx, cz = b.cz; const WH = 5, T = 0.6;
+    const wall = this.geo(cx, cz, 'plaster'); const top = this.geo(cx, cz, 'roof');
+    const seg = (x0, x1, z0, z1) => { wall.box(x0, x1, 0, WH, z0, z1, { top, tileW: 6, tileH: 5 }); this.addCollider(x0, x1, 0, WH, z0, z1, { kind: 'wall' }); };
+    const gw = 4, sg0 = cz - 14, sg1 = cz - 8; // main gate (south) and service gate (west)
+    seg(X0, X1, Z0, Z0 + T); seg(X1 - T, X1, Z0, Z1); seg(X0, cx - gw, Z1 - T, Z1); seg(cx + gw, X1, Z1 - T, Z1);
+    seg(X0, X0 + T, Z0, sg0); seg(X0, X0 + T, sg1, Z1);
+    // razor wire along the top
+    for (let x = X0; x < X1; x += 3) { this.inst(x, Z0, 'fence').add(x + 1.5, WH, Z0 + 0.3, 0, 3, 0.7, 1); }
+    for (let z = Z0; z < Z1; z += 3) { this.inst(X1, z, 'fence').add(X1 - 0.3, WH, z + 1.5, Math.PI / 2, 3, 0.7, 1); if (z + 3 < sg0 || z > sg1) this.inst(X0, z, 'fence').add(X0 + 0.3, WH, z + 1.5, Math.PI / 2, 3, 0.7, 1); }
+    // gates (movable meshes + colliders)
+    const gateMat = this.M.metalDark;
+    const mkGate = (x0, x1, z0, z1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 4.2, z1 - z0), gateMat); m.position.set((x0 + x1) / 2, 2.1, (z0 + z1) / 2); m.castShadow = true; this.chunkAt(m.position.x, m.position.z).group.add(m); const c = this.addCollider(x0, x1, 0, 4.2, z0, z1, { nav: false, kind: 'gate' }); return { mesh: m, c, open: false, closed: { minY: 0, maxY: 4.2 } }; };
+    const mainGate = mkGate(cx - gw, cx + gw, Z1 - 0.35, Z1 - 0.15), serviceGate = mkGate(X0 + 0.15, X0 + 0.35, sg0, sg1);
+    // booth outside the main gate
+    const bo = this.geo(cx + 8, Z1 + 3, 'plaster'); bo.box(cx + 6, cx + 8.5, 0.15, 2.7, Z1 + 1.5, Z1 + 4, { top }); this.addCollider(cx + 6, cx + 8.5, 0, 2.7, Z1 + 1.5, Z1 + 4);
+    // cell block: 6 cages along the north wall
+    const cells = []; const cz0 = Z0 + 3, cz1 = Z0 + 7.5, CW = 5; const cx0 = cx - 3 * CW;
+    const cw = this.geo(cx, cz0, 'plaster'); const bars = this.geo(cx, cz1, 'metalDark');
+    cw.box(cx0 - 0.3, cx0 + 6 * CW + 0.3, 0.15, 3.2, cz0 - 0.3, cz0, { top, tileW: 6, tileH: 3 }); this.addCollider(cx0 - 0.3, cx0 + 6 * CW + 0.3, 0, 3.2, cz0 - 0.3, cz0);
+    this.geo(cx, cz0, 'paving').hquad(cx0, cx0 + 6 * CW, cz0, cz1 + 3, 0.2, true, 3);
+    for (let i = 0; i <= 6; i++) { const x = cx0 + i * CW; cw.box(x - 0.15, x + 0.15, 0.15, 3.2, cz0, cz1, { top, tileW: 4, tileH: 3 }); this.addCollider(x - 0.15, x + 0.15, 0, 3.2, cz0, cz1); }
+    for (let i = 0; i < 6; i++) {
+      const x0 = cx0 + i * CW, x1 = x0 + CW; const dx0 = x0 + 3.2, dx1 = x0 + 4.6; // door near the right
+      for (let x = x0 + 0.3; x < x1 - 0.2; x += 0.16) if (x < dx0 - 0.03 || x > dx1 + 0.03) bars.box(x - 0.02, x + 0.02, 0.2, 3.1, cz1 - 0.02, cz1 + 0.02, { top: null, tileW: 1, tileH: 1 });
+      const dg = new GeoBucket(); for (let x = 0.08; x < dx1 - dx0; x += 0.16) dg.box(x - 0.02, x + 0.02, 0.2, 2.9, -0.02, 0.02, { top: null, tileW: 1, tileH: 1 }); dg.box(0, dx1 - dx0, 2.85, 2.95, -0.04, 0.04, { top: dg, tileW: 1, tileH: 1 }); dg.box(0, dx1 - dx0, 1.2, 1.26, -0.04, 0.04, { top: dg, tileW: 1, tileH: 1 }); dg.box(dx1 - dx0 - 0.25, dx1 - dx0 - 0.1, 1.0, 1.25, -0.08, 0.08, { top: dg, tileW: 1, tileH: 1 });
+      const doorMesh = new THREE.Mesh(dg.toGeometry(), this.M.metalDark); doorMesh.position.set(dx0, 0, cz1); doorMesh.castShadow = true; this.chunkAt(dx0, cz1).group.add(doorMesh);
+      bars.box(x0, x1, 3.05, 3.15, cz1 - 0.05, cz1 + 0.05, { top: bars, tileW: 1, tileH: 1 }); bars.box(x0, x1, 1.1, 1.16, cz1 - 0.04, cz1 + 0.04, { top: bars, tileW: 1, tileH: 1 });
+      for (let z = cz0 + 0.5; z < cz1; z += 0.6) bars.box(x0 + 0.15, x1 - 0.15, 3.12, 3.16, z - 0.02, z + 0.02, { top: bars, tileW: 1, tileH: 1 });
+      this.addCollider(x0, dx0, 0, 3.1, cz1 - 0.06, cz1 + 0.06, { kind: 'bars', opaque: false }); this.addCollider(dx1, x1, 0, 3.1, cz1 - 0.06, cz1 + 0.06, { kind: 'bars', opaque: false });
+      const door = this.addCollider(dx0, dx1, 0, 3.1, cz1 - 0.06, cz1 + 0.06, { kind: 'bars', opaque: false, nav: false });
+      // bunk
+      const bk = this.geo(x0 + 1.2, cz0 + 1, 'olive'); bk.box(x0 + 0.4, x0 + 2.4, 0.2, 0.65, cz0 + 0.2, cz0 + 1.1, { top: bk, tileW: 2, tileH: 1 }); this.addCollider(x0 + 0.4, x0 + 2.4, 0, 0.65, cz0 + 0.2, cz0 + 1.1, { nav: false });
+      cells.push({ i, x: (x0 + x1) / 2, z: (cz0 + cz1) / 2, door: { x: (dx0 + dx1) / 2, z: cz1, c: door, open: false, mesh: doorMesh }, bunk: { x: x0 + 1.4, z: cz0 + 1.4 }, x0, x1, z0: cz0, z1: cz1 });
+    }
+    this.markRect(this.ground, cx0, cx0 + 6 * CW, cz0, cz1 + 3, 2);
+    // guard office, laundry, kitchen
+    const OF = this.building(cx + 17, cx + 27, Z0 + 3, Z0 + 11, 1, 'plaster', 's', { door: true, details: false, ladderChance: 0, mat: 'plaster' });
+    this.sign(OF, 's', 5, 3.0, 'חדר שומרים', '#3c4a2a', 3.5, 0.7);
+    const LA = this.building(X0 + 9, X0 + 19, cz - 6, cz + 4, 1, 'plaster', 'w', { door: true, details: false, ladderChance: 0, mat: 'plaster' });
+    this.sign(LA, 'w', 5, 3.0, 'מכבסה', '#2a4a6b', 3.2, 0.7);
+    const KI = this.building(X0 + 0.6, X0 + 12, Z1 - 15, Z1 - 6, 1, 'plaster', 'e', { door: true, details: false, ladderChance: 0, mat: 'plaster' });
+    this.sign(KI, 'e', 4.5, 3.0, 'מטבח', '#6b3a2a', 3.0, 0.7);
+    // crates beside the kitchen (a way onto its roof, and from there onto the wall)
+    const cr = this.geo(X0 + 13, Z1 - 12, 'olive');
+    cr.box(X0 + 12, X0 + 13.2, 0.15, 1.15, Z1 - 12, Z1 - 10.8, { top: cr, tileW: 1, tileH: 1 }); this.addCollider(X0 + 12, X0 + 13.2, 0, 1.15, Z1 - 12, Z1 - 10.8);
+    cr.box(X0 + 12, X0 + 13.2, 0.15, 2.25, Z1 - 13.2, Z1 - 12, { top: cr, tileW: 1, tileH: 1 }); this.addCollider(X0 + 12, X0 + 13.2, 0, 2.25, Z1 - 13.2, Z1 - 12);
+    // laundry carts by the parked truck (hide spot that leaves with the truck)
+    const truck = { x: X0 + 6.2, z: cz - 11, ry: -Math.PI / 2 };
+    this.inst(truck.x, truck.z + 3, 'dumpster').add(truck.x + 2.5, 0.15, cz - 7.2, 0, 0.6, 0.7, 0.6, '#6a7a9a');
+    this.hideSpots.push({ x: truck.x + 2.5, z: cz - 6.3, type: 'laundry', label: 'להיכנס לעגלת הכביסה', full: true, ry: 0, laundry: true });
+    // towers with searchlights
+    const towers = [];
+    for (const [tx, tz] of [[X1 - 4, Z0 + 4], [X0 + 4, Z1 - 4]]) {
+      const tw = this.geo(tx, tz, 'olive');
+      for (const [dx, dz] of [[-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2], [1.2, 1.2]]) tw.box(tx + dx - 0.12, tx + dx + 0.12, 0, 7, tz + dz - 0.12, tz + dz + 0.12, { top: null, tileW: 1, tileH: 1 });
+      tw.box(tx - 1.8, tx + 1.8, 7, 9.4, tz - 1.8, tz + 1.8, { top, tileW: 2, tileH: 2 }); this.addCollider(tx - 1.8, tx + 1.8, 7, 9.4, tz - 1.8, tz + 1.8, { nav: false });
+      towers.push({ x: tx, z: tz, y: 9 });
+    }
+    // yard: hoop, benches
+    const hp = this.geo(cx + 6, cz + 4, 'metalDark'); hp.box(cx + 9.9, cx + 10.1, 0.15, 3.4, cz + 4, cz + 4.2, { top: hp, tileW: 1, tileH: 1 }); hp.box(cx + 9.2, cx + 10.8, 3.0, 4.0, cz + 4.2, cz + 4.3, { top: hp, tileW: 1, tileH: 1 });
+    for (const [x, z, ry] of [[cx - 6, cz + 2, 0], [cx - 2, cz + 2, 0], [cx + 2, cz + 10, Math.PI]]) this.inst(x, z, 'bench').add(x, 0.15, z, ry);
+    for (const [x, z] of [[cx - 10, cz], [cx + 10, cz + 12], [X1 - 6, cz - 4], [cx, Z0 + 12]]) { this.lamps.push({ x, z, ry: 0 }); this.inst(x, z, 'lampPole').add(x, 0.15, z, 0); this.inst(x, z, 'lampHead').add(x, 0.15, z, 0); }
+    const signTex = makeTextTexture('כלא צבאי 4', { w: 512, h: 128, bg: '#2a3320', fg: '#f0e8c8', font: 'bold 64px', sub: 'אסורה הכניסה ללא אישור' });
+    const sgn = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 })); sgn.position.set(cx - 8, 3.6, Z1 + 0.02); this.chunkAt(cx, Z1).group.add(sgn);
+    this.landmarks.jail = { x: cx, z: Z1 + 5, name: LANDMARK_NAMES.jail, gate: { x: cx, z: Z1 }, cells, office: { x: OF.cx, z: OF.z1 + 1.5 }, laundry: { x: LA.x0 - 1.5, z: LA.cz }, laundryCart: { x: truck.x + 2.5, z: cz - 6.3 }, truck, kitchen: { x: KI.x1 + 1.5, z: KI.cz }, crates: { x: X0 + 12.6, z: Z1 - 10 },
+      service: { x: X0, z: (sg0 + sg1) / 2 }, gates: { main: mainGate, service: serviceGate }, inside: { x0: X0, x1: X1, z0: Z0, z1: Z1 }, towers, release: { x: cx + 3, z: Z1 + 6 }, outsideWest: { x: X0 - 14, z: (sg0 + sg1) / 2 },
+      yardLoop: [{ x: cx - 12, z: cz - 2 }, { x: cx + 12, z: cz - 2 }, { x: cx + 12, z: cz + 14 }, { x: cx - 12, z: cz + 14 }], corridor: [{ x: cx0 + 2, z: cz1 + 1.5 }, { x: cx0 + 6 * CW - 2, z: cz1 + 1.5 }, { x: OF.cx, z: OF.z1 + 2 }, { x: cx + 8, z: cz + 6 }, { x: cx - 8, z: cz + 6 }],
+      yard: { x0: cx - 14, x1: cx + 14, z0: cz - 4, z1: cz + 18 } };
+  }
+  setGate(g, open) { g.open = open; g.mesh.visible = !open; if (open) { g.c.minY = -60; g.c.maxY = -50; } else { g.c.minY = g.closed.minY; g.c.maxY = g.closed.maxY; } }
+  setDoor(d, open) { d.open = open; if (d.mesh) d.mesh.rotation.y = open ? -1.6 : 0; if (open) { d.c.minY = -60; d.c.maxY = -50; } else { d.c.minY = 0; d.c.maxY = 3.1; } }
+
   buildCheckpoint() {
     const x = -300, z = -40;
     // barrier arms, jersey barriers, booth
     this.inst(x, z, 'jersey').add(x + 4, 0, z - 3.5, 0, 1, 1, 1); this.inst(x, z, 'jersey').add(x - 4, 0, z + 3.5, 0, 1, 1, 1);
     const g = this.geo(x, z, 'plaster'); g.box(x - 1.2, x + 1.2, 0, 2.7, z + 6, z + 8.5, { top: this.geo(x, z, 'roof') }); this.addCollider(x - 1.2, x + 1.2, 0, 2.7, z + 6, z + 8.5);
-    const arm = this.geo(x, z, 'curb'); arm.box(x - 0.08, x + 0.08, 1.0, 1.15, z - 4.8, z + 4.8, { top: arm, tileW: 2, tileH: 0.3 });
-    this.addCollider(x - 0.1, x + 0.1, 0, 1.15, z - 5, z + 5, { opaque: false, kind: 'barrier' });
+    const armGeo = new THREE.BoxGeometry(0.16, 0.15, 9.6); armGeo.translate(0, 0, 4.8); const arm = new THREE.Mesh(armGeo, this.M.curb); arm.position.set(x, 1.07, z - 4.8); arm.castShadow = true; this.chunkAt(x, z).group.add(arm);
+    this.checkpointBarrier = this.addCollider(x - 0.1, x + 0.1, 0, 1.15, z - 5, z + 5, { opaque: false, kind: 'barrier', nav: false }); this.checkpointArm = arm;
     this.landmarks.checkpoint = { x: x + 8, z, name: LANDMARK_NAMES.checkpoint, post: [{ x: x + 3, z: z - 2.5 }, { x: x + 3, z: z + 2.5 }] };
     const tex = makeTextTexture('מחסום מ"צ – עצור לבדיקה', { w: 512, h: 96, bg: '#c21b1b', fg: '#fff', font: 'bold 44px' });
     const s = new THREE.Mesh(new THREE.PlaneGeometry(4, 0.75), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 })); s.position.set(x + 2, 3.1, z + 7.2); s.rotation.y = Math.PI / 2; this.chunkAt(x, z).group.add(s);

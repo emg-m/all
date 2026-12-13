@@ -1,6 +1,7 @@
-// Story missions (8 main) + side missions. Data-driven steps with enter/update/marker hooks.
+// Story missions (12 main) + side missions. Data-driven steps with enter/update/marker hooks.
 import * as THREE from 'three';
 import { mulberry32 } from '../engine/util.js';
+import { ROADS } from '../world/city.js';
 
 const H = 'יוסי';
 const d = (who, text) => ({ who, text });
@@ -159,8 +160,77 @@ export const MAIN = [
       { ...talk('הגע לשולחן במשרד המבצעים וקח את הטלפון', g2 => g2.city.landmarks.base.phone, 'לקחת את הטלפון', [d(H, '(לוחש) הנה הוא. "מנחם" חרוט על הכיסוי.'), d(H, '(לוחש) עכשיו לצאת בדיוק כמו שנכנסתי.')]), enter: g2 => g2.ui.tip('אם יראו אותך בתוך הבסיס, תתחיל מיד חיפוש של 3 כוכבים. התכופף והתקדם בצללים.'), insideBase: true },
       { ...goto('צא מהבסיס וחזור הביתה בלי מעקב', g2 => g2.city.landmarks.home.door, 3, { noStars: true }), enter: g2 => g2.ui.item('📱 הטלפון של מנחם') },
     ],
-    outro: [d('מנחם', 'הטלפון שלי! איך… איך נכנסת לשם?'), d(H, 'בשקט, בסבלנות, ועם הרבה חברים טובים.'), d('ר\' אליעזר המשגיח', 'ועכשיו כולם בחזרה ללימוד. הצו יחכה, והספרים לא מחכים.'), d(H, 'סוף. תודה ששיחקתם!')],
-    after: g => g.ui.credits() },
+    outro: [d('מנחם', 'הטלפון שלי! איך… איך נכנסת לשם?'), d(H, 'בשקט, בסבלנות, ועם הרבה חברים טובים.'), d('ר\' אליעזר המשגיח', 'ועכשיו כולם בחזרה ללימוד. הצו יחכה, והספרים לא מחכים.'), d(H, 'אבל משהו אומר לי שזה עוד לא נגמר…')] },
+
+  // ---------- chapter 2: prison, chase, rescue, exodus ----------
+  { id: 'm9', title: 'כלא 4', rep: 4, time: 22.5, jailOnArrest: false,
+    intro: [d(H, '(לעצמו) מחסום פתע ליד התחנה. הם חיכו בדיוק לי.'), d('שומר', 'תא מספר 3. ארוחת בוקר בשש. כיבוי אורות עכשיו.'), d(H, '(לוחש) כלא 4… מישהו פה בכלל יוצא מכאן?'), d('אברימי (מהתא הסמוך)', 'פסססט. אתה החדש? בוא, תתקרב לקיר.')],
+    setup: g => { g.jail.imprison({ story: true }); },
+    steps: g => [
+      { ...talk('דבר עם אברימי מהתא הסמוך (התקרב לקיר)', g2 => ({ x: g2.city.landmarks.jail.cells[3].x0 + 0.2, z: g2.city.landmarks.jail.cells[3].z - 0.6 }), 'לדבר עם אברימי', [
+        d('אברימי', 'אני אברימי. גם אני לא התייצבתי. שלושה שבועות אני פה.'), d(H, 'יוסי. איך יוצאים מכאן?'),
+        d('אברימי', 'יש לך כפית מארוחת הערב? עם קצת סבלנות היא פותחת את המנעול. רק כשהשומר במסדרון רחוק או עם הגב אליך.'),
+        d('אברימי', 'אחר כך: המכבסה, בצד המערבי. כל לילה יוצאת משם משאית עם עגלות כביסה. ותיזהר מהזרקורים במגדלים.'),
+        d(H, 'ואתה?'), d('אברימי', 'עליי הם שומרים מקרוב. תצא אתה. אם תוכל, תחזור בשבילי.')]) },
+      { text: 'פרוץ את דלת התא כשהשומר לא מסתכל (עמוד ליד הדלת והחזק E)', marker: g2 => { const c = g2.city.landmarks.jail.cells[g2.jail.cell]; return { x: c.door.x, z: c.door.z }; }, update: g2 => g2.city.landmarks.jail.cells[g2.jail.cell].door.open },
+      { ...goto('התגנב אל המכבסה במערב החצר – היזהר מהזרקורים', g2 => g2.city.landmarks.jail.laundry, 3.5), enter: g2 => g2.ui.tip('הזרקורים סורקים את החצר. בלילה רואים אותם היטב. עקוף אותם ונוע בצללים.') },
+      { text: 'היכנס לעגלת הכביסה שליד המשאית (E)', marker: g2 => g2.city.landmarks.jail.laundryCart, update: g2 => !!g2.jail.ride && g2.jail.ride.phase === 'drive' },
+      { text: 'המשאית יוצאת מהכלא… חכה בשקט', update: g2 => !g2.jail.imprisoned },
+      { ...talk('הגע לבית של ברוך והחלף את בגדי האסיר', g2 => g2.city.landmarks.friend1.door, 'להחליף בגדים אצל ברוך', [d('ברוך', 'יוסי?! מה אתה לובש? מהר, תיכנס!'), d('ברוך', 'הנה מעיל וכובע. וברדיו כבר מדברים על "אסיר שנעלם מכלא 4".')], { after: g2 => g2.applyDisguise('disguise2') }) },
+    ],
+    outro: [d(H, 'הייתי שם רק לילה אחד. אבל אברימי עדיין בפנים.'), d('ברוך', 'קודם צריך להעלים אותך. יש לי טנדר ישן בחוץ. הוא לא יפה, אבל הוא נוסע.')] },
+
+  { id: 'm10', title: 'המרדף', rep: 5, time: 17.5, jailOnArrest: true,
+    intro: [d('ברוך', 'המפתחות בפנים. נחמן מחכה ליד התחנה המרכזית. משם, ישר למוסך של שלמה. שם אף אחד לא יחפש.'), d(H, 'ואם יזהו את הטנדר?'), d('ברוך', 'אז תיסע מהר, תפנה הרבה, ותסתתר בסמטאות. ג\'יפ לא נכנס לכל מקום.')],
+    setup: g => { const f = g.city.landmarks.friend1; g.player.teleport(f.door.x, f.door.z, 0); g.player.setOutfit('disguise2');
+      const car = g.traffic.spawn('pickup', { parked: true, ...g.curbNear(f.door.x, f.door.z), color: 0x7a5a2a }); g.mission.car = car; g.mission.vehicles.push(car); },
+    steps: g => [
+      { text: 'היכנס לטנדר של ברוך (F)', marker: g2 => g2.mission.car.pos, update: g2 => g2.driving.v === g2.mission.car, enter: g2 => g2.ui.tip('F = כניסה לרכב ויציאה ממנו. W/S = גז ובלם, A/D = היגוי, רווח = בלם יד, H = צופר. עם כמה כוכבים ג\'יפים ירדפו אחריך.') },
+      { ...goto('סע לתחנה המרכזית לאסוף את נחמן', g2 => g2.city.landmarks.station, 14), enter: g2 => { g2.wanted.set(3); g2.ui.toast('ג\'יפ של מ"צ זיהה את הטנדר!', 'warn'); g2.audio.radio(); } },
+      { text: 'נתק את המרדף – אפס כוכבים', update: g2 => g2.wanted.stars === 0, enter: g2 => { g2.ui.toast('נחמן קפץ לטנדר! "סע, סע, סע!"'); if (g2.wanted.stars < 2) g2.wanted.set(2); } },
+      { ...goto('החבא את הטנדר במוסך של שלמה', g2 => g2.city.landmarks.garage, 8, { noStars: true }) },
+    ],
+    outro: [d('שלמה המוסכניק', 'שוב אתם? טוב, טוב. תכניסו פנימה, ואני אצבע אותו מחר בירוק.'), d('נחמן', 'יוסי, שמעתי משהו: מחר בבוקר מעבירים את אברימי לכלא אחר, רחוק.'), d(H, 'אז אנחנו מוציאים אותו הלילה.')] },
+
+  { id: 'm11', title: 'הבריחה הגדולה', rep: 6, time: 21.8, jailOnArrest: true,
+    intro: [d('נחמן', 'התוכנית פשוטה: כל השכונה מגיעה לשער הראשי. השומרים יוצאים להרגיע את ההמון.'), d('ברוך', 'ואתה נכנס מהצד, דרך שער המכבסה. השארתי לך מיניבוס מאחורי הכלא.'), d(H, 'בלי לגעת באף אחד. רק לשבת, לשיר ולהיעלם.')],
+    setup: g => { const J = g.city.landmarks.jail; for (const c of J.cells) g.city.setDoor(c.door, false); g.city.setGate(J.gates.service, false);
+      const w = J.outsideWest; g.player.teleport(w.x - 6, w.z + 24, 0); g.player.setOutfit('disguise1');
+      const van = g.traffic.spawn('van', { parked: true, x: w.x - 2, z: w.z + 30, ry: 0, color: 0xe8e2d0 }); g.mission.van = van; g.mission.vehicles.push(van); g.protest.state = 'ready'; },
+    cleanup: g => { g.jail.blackout = false; const J = g.city.landmarks.jail; g.city.setGate(J.gates.service, false); for (const o of g.police.officers) if (o.jailHome) { o.home = o.jailHome; o.loop = o.jailLoop; o.role = o.jailRole; o.state = 'return'; o.jailHome = null; } },
+    steps: g => [
+      { ...goto('התקרב לשער הראשי של הכלא (בלי להיתפס)', g2 => g2.city.landmarks.jail, 30) },
+      { text: 'הזעק את ההמון אל שער הכלא (Q)', marker: g2 => g2.city.landmarks.jail, update: g2 => g2.protest.state === 'active' || g2.protest.state === 'phone', onQ: g2 => ({ size: Math.max(320, g2.protest.size), target: { x: g2.city.landmarks.jail.x, z: g2.city.landmarks.jail.z + 4 } }) },
+      { ...goto('השומרים יוצאים אל ההמון. היכנס מהצד, דרך שער המכבסה', g2 => ({ x: g2.city.landmarks.jail.service.x + 3, z: g2.city.landmarks.jail.service.z }), 3),
+        enter: g2 => { const J = g2.city.landmarks.jail; g2.city.setGate(J.gates.service, true); let k = 0;
+          for (const o of g2.police.officers) if (o.tag === 'jail' || o.tag === 'jailgate') { o.jailHome = o.home; o.jailLoop = o.loop; o.jailRole = o.role; o.home = { x: J.gate.x - 8 + (k++ % 6) * 3, z: J.gate.z + 4 }; o.loop = null; o.role = 'guard'; o.guardYaw = 0; o.state = 'return'; }
+          g2.jail.blackout = true; g2.ui.toast('השומרים רצים אל השער הראשי! ונחמן ניתק את החשמל לזרקורים.'); } },
+      { text: 'פרוץ את התא של אברימי (החזק E ליד הדלת)', marker: g2 => g2.city.landmarks.jail.cells[3].door, update: g2 => g2.city.landmarks.jail.cells[3].door.open },
+      { ...goto('צאו יחד אל המיניבוס שמאחורי הכלא', g2 => g2.mission.van.pos, 5),
+        enter: g2 => { const a = g2.jail.avrimi; if (a) { a.anim.sit = 0; a.lookAtPlayer = false; a.follow = true; g2.mission.friend = a; g2.mission.keepFriend = true; } g2.ui.toast('אברימי: "ידעתי שתחזור!"'); } },
+      { text: 'היכנס למיניבוס (F)', marker: g2 => g2.mission.van.pos, update: g2 => g2.driving.v === g2.mission.van, exit: g2 => { const a = g2.mission.friend; if (a) { a.hidden = true; a.follow = false; } } },
+      { ...goto('סע לישיבה הגדולה ונתק כל מעקב', g2 => g2.city.landmarks.yeshiva.door, 12, { noStars: true }) },
+    ],
+    outro: [d('אברימי', 'אני לא מאמין. לפני שעה ישבתי בתא, ועכשיו אני מול הישיבה.'), d(H, 'תודה לכל השכונה. הם ישבו שם ושרו שעה שלמה.'), d('ר\' אליעזר המשגיח', 'נשמע שהגיע הזמן שתלמדו קצת רחוק מכאן, עד שהרוחות יירגעו. יש מקום בישיבה בצפון.')],
+    after: g => { const a = g.jail.avrimi; if (a) { a.hidden = false; a.follow = false; a.home = { x: g.city.landmarks.yeshiva.x - 4, z: g.city.landmarks.yeshiva.z + 4 }; a.x = a.home.x; a.z = a.home.z; Object.assign(a.outfit, { jacket: 0x1c1c21, trousers: 0x17171b }); a.outfit.show.hat = true; a.outfit.show.kippa = false; g.people.crowd.setColors(a); } } },
+
+  { id: 'm12', title: 'בין הזמנים', rep: 8, time: 6.2,
+    intro: [d('ר\' אליעזר המשגיח', 'המיניבוס מחכה ליד הישיבה. שישה בחורים, אתה נוהג. היציאה היחידה מהעיר עוברת במחסום המערבי.'), d(H, 'והמחסום?'), d('ר\' אליעזר המשגיח', 'אני חושב שכבר יודעים מה לעשות בשכונה הזאת כשצריך לפתוח דרך.')],
+    setup: g => { const y = g.city.landmarks.yeshiva; g.player.teleport(y.door.x, y.door.z + 3, 0); g.player.setOutfit('default');
+      const van = g.traffic.spawn('van', { parked: true, ...g.curbNear(y.door.x, y.door.z + 10), color: 0xf2f2ee }); g.mission.van = van; g.mission.vehicles.push(van);
+      g.mission.boys = g.people.spawnGroup(van.pos.x + Math.cos(van.yaw) * 3, van.pos.z - Math.sin(van.yaw) * 3, 6, 1.6); g.protest.state = 'ready'; },
+    cleanup: g => { for (const a of g.mission?.boys || []) a.dead = true; g.city.checkpointArm.rotation.x = 0; const c = g.city.checkpointBarrier; c.minY = 0; c.maxY = 1.15; },
+    steps: g => [
+      { text: 'היכנס למיניבוס – הבחורים כבר עולים (F)', marker: g2 => g2.mission.van.pos, update: g2 => g2.driving.v === g2.mission.van, exit: g2 => { for (const a of g2.mission.boys) a.dead = true; g2.ui.toast('כל הבחורים במיניבוס. יוצאים לדרך!'); } },
+      { ...goto('סע אל המחסום ביציאה המערבית מהעיר', g2 => ({ x: g2.city.landmarks.checkpoint.x + 40, z: g2.city.landmarks.checkpoint.z }), 30) },
+      { text: 'המחסום סגור והג\'יפים מגיעים! הזעק את כולם (Q)', marker: g2 => g2.city.landmarks.checkpoint, enter: g2 => { g2.wanted.set(4); g2.ui.toast('מחסום מ"צ חוסם את הדרך!', 'warn'); },
+        update: g2 => g2.protest.state === 'active' || g2.protest.state === 'phone', onQ: g2 => ({ size: Math.max(420, g2.protest.size), target: { x: g2.city.landmarks.checkpoint.x, z: g2.city.landmarks.checkpoint.z } }) },
+      { text: 'ההמון מקיף את המחסום ומרים את המחסום… חצה ויצא מהעיר!', marker: g2 => ({ x: -314, z: -40 }),
+        enter: g2 => { setTimeout(() => { if (!g2.mission) return; g2.city.checkpointArm.rotation.x = -1.35; const c = g2.city.checkpointBarrier; c.minY = -60; c.maxY = -50; g2.ui.toast('הזרוע של המחסום עלתה!'); g2.audio.ui('objective'); }, 6000); },
+        update: g2 => g2.player.pos.x < -309 && Math.abs(g2.player.pos.z + 40) < 12 },
+    ],
+    outro: [d('אחד הבחורים', 'יצאנו! יוסי, יצאנו!'), d(H, '(מסתכל במראה) מאות אנשים יושבים על הכביש מאחורינו ושרים.'), d('ר\' אליעזר המשגיח (טלפון)', 'נסיעה טובה, בחורים. ותזכרו: בלי אף מכה אחת יצאתם. ככה עושים את זה.'), d(H, 'סוף. תודה ששיחקתם!')],
+    after: g => { g.ui.credits(); } },
 ];
 
 // ---------- side missions ----------
@@ -186,4 +256,33 @@ export const SIDE = [
     interacts: s => s.spots.filter(p => !p.done).map(p => ({ x: p.x, z: p.z, label: 'לתלות מודעה', radius: 2.2, spot: p })),
     onInteract: (g, s, it) => { it.spot.done = true; g.audio.ui('pickup'); g.suspiciousAct(2.5); },
     update: (g, dt, s) => s.spots.every(p => p.done) },
+  { id: 's5', title: 'משלוחי חלות', desc: 'המאפייה צריכה שליח: קח את הקטנוע מהשוק ומסור 5 ארגזי חלות ב-160 שניות.', rep: 2,
+    start: g => { const m = g.city.landmarks.market; const sc = g.traffic.spawn('scooter', { parked: true, ...g.curbNear(m.x, m.z1 + 6), color: 0xc8302a }); const rnd = mulberry32(Date.now() & 0xffff); const doors = g.city.doors.filter(d => Math.hypot(d.x - m.x, d.z - m.z) < 260);
+      return { sc, k: 0, t: 160, started: false, targets: [0, 1, 2, 3, 4].map(() => doors[Math.floor(rnd() * doors.length)]) }; },
+    markers: (s, g) => [g.driving.v === s.sc || s.started ? s.targets[s.k] : s.sc.pos], progress: s => `${s.k}/5 · ${Math.ceil(s.t)} שנ'`,
+    update: (g, dt, s) => { if (g.driving.v === s.sc && !s.started) { s.started = true; g.ui.toast('יאללה! 5 ארגזים. הלקוחות מחכים.'); } if (!s.started) return false; s.t -= dt;
+      const T = s.targets[s.k]; if (Math.hypot(g.player.pos.x - T.x, g.player.pos.z - T.z) < 6) { s.k++; g.audio.ui('pickup'); g.ui.toast(['תודה! שבת שלום!', 'בדיוק בזמן!', 'עוד חמות, כמה טוב!', 'תגיד למאפייה שהן מושלמות', 'תודה, בחור!'][s.k - 1] || 'תודה!'); }
+      if (s.t <= 0) { s.failed = true; g.ui.toast('הזמן נגמר… החלות התקררו.', 'warn'); return true; } return s.k >= 5; },
+    exit: (g, s) => { if (g.driving.v === s.sc) g.driving.exit(true); setTimeout(() => g.traffic.remove(s.sc), 100); } },
+  { id: 's6', title: 'מונית השכונה', desc: 'החלף את נהג המונית לכמה נסיעות: אסוף 3 נוסעים והורד אותם ביעד.', rep: 2,
+    start: g => { const st = g.city.landmarks.station; const tx = g.traffic.spawn('taxi', { parked: true, ...g.curbNear(st.x, st.z - 30) }); return { tx, k: 0, phase: 'pick', fare: null }; },
+    enter: (g, s) => { s.newFare = () => { const doors = g.city.doors; const a = doors[Math.floor(Math.random() * doors.length)]; let b; do { b = doors[Math.floor(Math.random() * doors.length)]; } while (Math.hypot(a.x - b.x, a.z - b.z) < 150); const npc = g.people.addNPC(a.x, a.z, 0); if (npc) npc.lookAtPlayer = true; s.fare = { a, b, npc }; s.phase = 'pick'; }; s.newFare(); },
+    markers: (s, g) => [g.driving.v !== s.tx ? s.tx.pos : s.phase === 'pick' ? s.fare.a : s.fare.b], progress: s => `${s.k}/3`,
+    update: (g, dt, s) => { if (g.driving.v !== s.tx) return false; const P = g.player.pos; const T = s.phase === 'pick' ? s.fare.a : s.fare.b; const sp = s.tx.speed;
+      if (Math.hypot(P.x - T.x, P.z - T.z) < 9 && sp < 2.5) {
+        if (s.phase === 'pick') { if (s.fare.npc) s.fare.npc.dead = true; s.phase = 'drop'; g.audio.door('car'); g.ui.toast(['"לבית הכנסת הגדול, בבקשה. ומהר!"', '"לשוק, אבל לא דרך המחסום, טוב?"', '"לתחנה המרכזית. האוטובוס שלי יוצא בעוד רבע שעה!"'][s.k % 3]); }
+        else { s.k++; g.audio.ui('pickup'); g.ui.toast(['"תודה, נהג! הנה, קח, ותשאיר את העודף."', '"נסיעה מעולה. רק קצת מהר מדי…"', '"שיהיה לך יום טוב, בחור!"'][(s.k - 1) % 3]); if (s.k < 3) s.newFare(); }
+      } return s.k >= 3; },
+    exit: (g, s) => { if (s.fare?.npc) s.fare.npc.dead = true; if (g.driving.v === s.tx) g.driving.exit(true); setTimeout(() => g.traffic.remove(s.tx), 100); } },
+  { id: 's7', title: 'מירוץ אופניים', desc: 'קח את האופניים בפארק ועבור ב-8 נקודות ביקורת סביב השכונה תוך 95 שניות.', rep: 1,
+    start: g => { const p = g.city.landmarks.park; const bk = g.traffic.spawn('bicycle', { parked: true, ...g.curbNear(p.x, p.z + 36), color: 0x2a6ab0 });
+      const near = v => { let i = 0; for (let k = 0; k < ROADS.length; k++) if (Math.abs(ROADS[k] - v) < Math.abs(ROADS[i] - v)) i = k; return Math.min(ROADS.length - 2, Math.max(1, i)); };
+      const ix = near(p.x), iz = near(p.z); const X = [ROADS[ix - 1], ROADS[ix], ROADS[ix + 1]], Z = [ROADS[iz - 1], ROADS[iz], ROADS[iz + 1]];
+      const cps = [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]].map(([a, b]) => ({ x: X[a], z: Z[b] }));
+      return { bk, cps, k: 0, t: 95, started: false }; },
+    markers: (s, g) => [g.driving.v === s.bk || s.started ? s.cps[s.k] : s.bk.pos], progress: s => `${s.k}/8 · ${Math.ceil(s.t)} שנ'`,
+    update: (g, dt, s) => { if (g.driving.v === s.bk && !s.started) { s.started = true; g.ui.toast('צא! 3… 2… 1…'); } if (!s.started) return false; s.t -= dt;
+      const c = s.cps[s.k]; if (c && Math.hypot(g.player.pos.x - c.x, g.player.pos.z - c.z) < 7) { s.k++; g.audio.ui('pickup'); }
+      if (s.t <= 0) { s.failed = true; g.ui.toast('נגמר הזמן! נסה שוב.', 'warn'); return true; } return s.k >= 8; },
+    exit: (g, s) => { if (g.driving.v === s.bk) g.driving.exit(true); setTimeout(() => g.traffic.remove(s.bk), 100); } },
 ];

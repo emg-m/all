@@ -7,9 +7,9 @@ const fmtTime = h => { const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 
 
 export const CONTROLS = [
   ['W A S D', 'תנועה'], ['עכבר', 'הזזת המצלמה'], ['Shift', 'ריצה (צורכת סיבולת)'], ['C', 'התכופפות (שקט ואיטי)'], ['Space', 'קפיצה / טיפוס על קיר נמוך'],
-  ['E', 'אינטראקציה / הסתתרות / דיבור / סולם'], ['G / לחיצת עכבר', 'זריקת אבן להסחת דעת'], ['Q', '"החוטפים הגיעו!" – הזעקת המון'], ['V', 'החלפת מצלמה'],
+  ['E', 'אינטראקציה / הסתתרות / דיבור / סולם'], ['G / לחיצת עכבר', 'זריקת אבן להסחת דעת'], ['Q', '"החוטפים הגיעו!" – הזעקת המון'], ['F', 'כניסה לרכב / יציאה ממנו'], ['ברכב: W/S · A/D', 'גז ובלם/רוורס · היגוי'], ['ברכב: Space', 'בלם יד (החלקה)'], ['H', 'צופר / פעמון'], ['V', 'החלפת מצלמה'],
   ['M', 'מפה מלאה'], ['Tab', 'משימות'], ['Esc', 'תפריט / השהיה'], ['גלגלת', 'קירוב / הרחקת מצלמה'], ['Enter', 'דילוג על דיאלוג'],
-  ['שלט', 'סטיק שמאלי: תנועה · סטיק ימני: מבט · A קפיצה · B התכופפות · X פעולה · Y מצלמה · LB הזעקה · RB זריקה · L3 ריצה'],
+  ['שלט', 'סטיק שמאלי: תנועה · סטיק ימני: מבט · A קפיצה · B התכופפות · X פעולה · Y מצלמה · LB הזעקה · RB זריקה · L3 ריצה · RT/LT גז ובלם · D-pad למטה: רכב'],
 ];
 
 export class UI {
@@ -24,6 +24,7 @@ export class UI {
       <div id="protest"><div id="protest-icon">📢</div><div><div id="protest-title">החוטפים הגיעו</div><div id="protest-state"></div></div><div id="protest-ring"></div></div>
       <div id="item"></div>
       <div id="prompt"></div>
+      <div id="speedo"><div id="speedo-val">0</div><div id="speedo-unit">קמ"ש</div><div id="speedo-name"></div><div id="speedo-dmg"><div id="speedo-dmg-fill"></div></div></div>
       <div id="arrest-meter"><div id="arrest-fill"></div><span>נתפס!</span></div>
       <div id="toasts"></div>
       <div id="tip"></div>
@@ -41,7 +42,7 @@ export class UI {
       <div class="buttons" id="menu-buttons"></div>
       <div class="menu-foot">משחק התגנבות והרפתקה · בלי אלימות · כל הדמויות והמקומות בדיוניים</div></div></div>`); root.appendChild(this.menuEl);
     this.subEl = $(`<div id="sub" class="overlay hidden"><div class="panel" id="sub-panel"></div></div>`); root.appendChild(this.subEl);
-    this.arrestEl = $(`<div id="arrest" class="overlay hidden"><div class="panel arrest-panel"><div class="big">נעצרת!</div><div id="arrest-text"></div><div class="buttons"><button id="btn-retry">חזרה לנקודת השמירה</button><button id="btn-arrest-menu">תפריט ראשי</button></div></div></div>`); root.appendChild(this.arrestEl);
+    this.arrestEl = $(`<div id="arrest" class="overlay hidden"><div class="panel arrest-panel"><div class="big">נעצרת!</div><div id="arrest-text"></div><div class="buttons"><button id="btn-jail" class="primary">לכלא 4</button><button id="btn-retry">חזרה לנקודת השמירה</button><button id="btn-arrest-menu">תפריט ראשי</button></div></div></div>`); root.appendChild(this.arrestEl);
     this.bannerEl = $(`<div id="banner" class="hidden"><div class="b1"></div><div class="b2"></div></div>`); root.appendChild(this.bannerEl);
     this.fadeEl = $(`<div id="fade"></div>`); root.appendChild(this.fadeEl);
     this.creditsEl = $(`<div id="credits" class="overlay hidden"><div class="roll" id="roll"></div></div>`); root.appendChild(this.creditsEl);
@@ -112,7 +113,7 @@ export class UI {
     setTimeout(() => this.creditsEl.classList.add('hidden'), 22000);
     this.creditsEl.onclick = () => this.creditsEl.classList.add('hidden');
   }
-  showArrest(text) { this.el('arrest-text').textContent = text; this.arrestEl.classList.remove('hidden'); }
+  showArrest(text, { jail = false, retryLabel = 'חזרה לנקודת השמירה' } = {}) { this.el('arrest-text').textContent = text; this.el('btn-jail').style.display = jail ? '' : 'none'; this.el('btn-retry').textContent = retryLabel; this.arrestEl.classList.remove('hidden'); }
   hideArrest() { this.arrestEl.classList.add('hidden'); }
   fade(v) { this.fadeEl.style.opacity = v; }
 
@@ -171,6 +172,9 @@ export class UI {
     pr.classList.toggle('locked', !s.protestUnlocked); pr.classList.toggle('ready', s.protestUnlocked && s.protestState === 'ready'); pr.classList.toggle('activep', s.protestState === 'active');
     ps.textContent = !s.protestUnlocked ? 'נפתח בהמשך' : s.protestState === 'ready' ? `מוכן · Q · ~${s.protestSize} איש` : s.protestState === 'phone' ? 'שולח הודעה…' : s.protestState === 'active' ? `פעיל · ${s.protestCount} מפגינים` : s.protestState === 'dispersing' ? 'מתפזרים…' : `טעינה · ${Math.ceil(s.protestCD)} שנ'`;
     this.el('protest-ring').style.setProperty('--p', s.protestState === 'cooldown' ? (1 - s.protestCD / s.protestCDMax) : 1);
+    // vehicle speedometer
+    const sp = this.el('speedo'); sp.classList.toggle('show', !!s.vehicle);
+    if (s.vehicle) { this.el('speedo-val').textContent = s.vehicle.kmh; this.el('speedo-name').textContent = s.vehicle.name; const f = this.el('speedo-dmg-fill'); f.style.width = `${Math.round((1 - s.vehicle.damage) * 100)}%`; f.style.background = s.vehicle.damage > 0.7 ? '#e8402a' : s.vehicle.damage > 0.4 ? '#f0a020' : '#5bd46a'; }
     // prompt
     const pe = this.el('prompt'); if (s.prompt) { pe.innerHTML = `<span class="key">${s.promptKey || 'E'}</span> ${s.prompt}`; pe.classList.add('show'); } else pe.classList.remove('show');
     this.el('arrest-meter').classList.toggle('show', s.arrest > 0.01); this.el('arrest-fill').style.width = `${s.arrest * 100}%`;

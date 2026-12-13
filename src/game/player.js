@@ -7,6 +7,7 @@ export const PLAYER_OUTFITS = {
   default: { jacket: 0x1d1d22, trousers: 0x18181c, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x0b0b0d, shoes: 0x080808, belt: 0x0f0f12, beret: 0, show: { hat: true, beard: true, glasses: true, hair: true, tzitzit: true } },
   disguise1: { jacket: 0x3a3a44, trousers: 0x1a1a20, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x3b2e22, shoes: 0x2a1a10, belt: 0x3a3a44, beret: 0, show: { hat: true, beard: true, glasses: false, hair: true, tzitzit: false } },
   disguise2: { jacket: 0x2b3a52, trousers: 0x22252c, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x1d1d1d, shoes: 0x111111, belt: 0x2b3a52, beret: 0, show: { hat: true, beard: true, glasses: true, hair: true, tzitzit: false } },
+  prisoner: { jacket: 0x3a4a63, trousers: 0x3a4a63, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x101010, shoes: 0x1a1a1a, belt: 0x3a4a63, beret: 0, show: { hat: false, kippa: true, beard: true, glasses: true, hair: true, tzitzit: true } },
   disguise3: { jacket: 0x4a3b2c, trousers: 0x2a2622, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x111111, shoes: 0x111111, belt: 0x4a3b2c, beret: 0, show: { hat: false, beard: true, glasses: false, hair: true, tzitzit: false } },
 };
 
