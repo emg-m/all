@@ -1,0 +1,4 @@
+node_modules/
+.DS_Store
+*.log
+# dist/ is intentionally committed so the game can be downloaded and played without installing anything

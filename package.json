@@ -1,0 +1,20 @@
+{
+  "name": "habachur-escape",
+  "version": "1.0.0",
+  "private": true,
+  "description": "הבחור – בריחה בעיר: משחק התגנבות תלת-ממדי בדפדפן",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:smoke": "node tools/smoke.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

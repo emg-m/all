@@ -1,0 +1,11 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; font-family: Arial, "Segoe UI", sans-serif; color: #f2efe8; user-select: none; }
+#app, #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 40%, #2a2d36, #0b0d12); z-index: 100; transition: opacity .6s; }
+.load-box { text-align: center; width: min(480px, 80vw); }
+.load-title { font-size: 72px; font-weight: 900; letter-spacing: 2px; color: #f3e6c4; text-shadow: 0 4px 24px rgba(0,0,0,.6); }
+.load-sub { font-size: 26px; color: #c9b98f; margin-bottom: 28px; }
+.load-bar { height: 8px; background: rgba(255,255,255,.12); border-radius: 4px; overflow: hidden; }
+#load-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #d4b16a, #f3e6c4); transition: width .2s; float: right; }
+#load-text { margin-top: 12px; color: #9a9384; font-size: 15px; }
+#ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
