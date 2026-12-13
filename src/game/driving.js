@@ -7,10 +7,14 @@ const COMPLAIN = ['היי! זה האוטו שלי!', 'בחור, לאן?! תחז�
 const JEEP_LINES = ['רגע… איפה הג\'יפ?!', 'מישהו לקח את הג\'יפ!', 'זה רכב צבאי! תעצור!'];
 
 export class Driving {
-  constructor(game) { this.g = game; this.v = null; this.lastImpactT = 0; this.reckless = 0; this.pinned = 0; }
+  constructor(game) {
+    this.g = game; this.v = null; this.lastImpactT = 0; this.reckless = 0; this.pinned = 0;
+    // headlights of the player's vehicle (real light on the road at night)
+    this.head = new THREE.SpotLight(0xfff0d0, 0, 55, 0.48, 0.5, 1.2); this.head.castShadow = false; game.scene.add(this.head); game.scene.add(this.head.target);
+  }
   get active() { return !!this.v; }
 
-  canEnter() { const P = this.g.player; if (P.hidden || P.ladder || P.mantle || P.pos.y > 1.2 || P.boarded) return null; return this.g.traffic.nearestEnterable(P.pos, 2.4); }
+  canEnter() { const P = this.g.player; if (P.hidden || P.ladder || P.mantle || P.pos.y > 1.2 || P.boarded) return null; return this.g.traffic.nearestEnterable(P.pos, 3.0); }
 
   enter(v) {
     const g = this.g, P = g.player, A = g.audio;
@@ -36,7 +40,7 @@ export class Driving {
     for (const [dx, dz, d] of tries) { const x = v.pos.x + dx * d, z = v.pos.z + dz * d; if (g.city.navFree(x, z) && !g.city.solidAt(x, 1, z)) { spot = { x, z }; break; } }
     if (!spot) spot = { x: v.pos.x + lx * (v.wid / 2 + 0.7), z: v.pos.z + lz * (v.wid / 2 + 0.7) };
     v.abandoned = true; v.speed = 0; v.vel.set(0, 0); v.mesh.rotation.set(0, v.yaw, 0);
-    this.v = null; P.vehicle = null; P.char.root.visible = true; P.anim.ride = 0;
+    this.v = null; P.vehicle = null; P.char.root.visible = true; P.anim.ride = 0; this.head.intensity = 0; this.head.visible = false;
     P.teleport(spot.x, spot.z, v.yaw); g.audio.door(v.T.open ? 'none' : 'car'); g.audio.setEngine(null);
     return true;
   }
@@ -89,6 +93,9 @@ export class Driving {
     P.noise = T.type === 'bicycle' ? 2 : 6 + sp * 0.6; P.sprinting = false; P.stamina = Math.min(1, P.stamina + dt * 0.2);
     P.anim.ride = T.open ? 1 : 0; P.anim.seatY = s.y; P.anim.pedal = T.pedal ? 1 : 0; P.anim.phase += dt * (T.pedal ? sp * 2.2 : 0); P.anim.speed = 0; P.anim.t += dt;
     P.char.root.visible = !!T.open; if (T.open) { P.char.root.position.copy(P.pos); P.char.root.rotation.set(0, v.yaw, v.mesh.rotation.z, 'YXZ'); P.char.apply(computePose(P.anim, P.char.pose)); }
+    // headlights
+    const night = g.env.night; const hl = this.head; hl.intensity = night > 0.15 ? 260 * Math.min(1, night * 1.5) : 0; hl.visible = hl.intensity > 0;
+    if (hl.visible) { hl.position.set(v.pos.x + nfx * (v.len / 2), v.pos.y + 0.8, v.pos.z + nfz * (v.len / 2)); hl.target.position.set(v.pos.x + nfx * (v.len / 2 + 14), 0, v.pos.z + nfz * (v.len / 2 + 14)); }
     // horn
     if (active && inp.hit('horn')) { A.horn(0, v.type, 0.45); g.police.noise(v.pos.x, v.pos.z, 25, 'horn'); for (const a of g.people.near(v.pos.x, v.pos.z, 14, this._hn || (this._hn = []))) if (a.kind === 'ped' && Math.random() < 0.3) g.ui.bubble(a, ['נו, נו!', 'מה הרעש הזה?', 'שקט, יש פה ישיבה!'][Math.floor(Math.random() * 3)], 'civ', 1500); }
     // engine audio

@@ -123,6 +123,7 @@ export class Audio {
     // nearby traffic hum
     const hs = this.noiseSrc(this.brownBuf, true); const hf = c.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 260; this.humG = c.createGain(); this.humG.gain.value = 0; hs.connect(hf); hf.connect(this.humG); this.humG.connect(this.sfx); hs.start(0, 1.3);
     this.wind = c.createGain(); this.wind.gain.value = 0; const ws = this.noiseSrc(this.brownBuf, true); const wf = c.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 700; wf.Q.value = 0.6; ws.connect(wf); wf.connect(this.wind); this.wind.connect(this.amb); ws.start(0, 2.1);
+    this.rain = c.createGain(); this.rain.gain.value = 0; const rs = this.noiseSrc(undefined, true); const rf = c.createBiquadFilter(); rf.type = 'highpass'; rf.frequency.value = 1800; const rf2 = c.createBiquadFilter(); rf2.type = 'lowpass'; rf2.frequency.value = 9000; rs.connect(rf); rf.connect(rf2); rf2.connect(this.rain); this.rain.connect(this.amb); rs.start(0, 0.7);
   }
   // per-frame vehicle sound state: {type, rpm 0..1, throttle, speed, slip} or null
   setEngine(e, dt) {
@@ -137,6 +138,8 @@ export class Audio {
     this.scrG.gain.setTargetAtTime(e.slip > 3.5 && e.speed > 5 ? Math.min(0.22, (e.slip - 3.5) * 0.05) : 0, t, 0.05);
   }
   setTrafficHum(v) { if (this.humG) this.humG.gain.setTargetAtTime(Math.min(0.35, v), this.ctx.currentTime, 0.3); }
+  setRain(v) { if (this.rain) this.rain.gain.setTargetAtTime(v, this.ctx.currentTime, 1.2); if (v > 0.05 && Math.random() < 0.0015 * v) this.thunder(); }
+  thunder() { const c = this.ctx, t = c.currentTime + 0.5 + Math.random() * 2; const s = this.noiseSrc(this.brownBuf); const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 220; const g = c.createGain(); s.connect(f); f.connect(g); g.connect(this.amb); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5, t + 0.15); g.gain.exponentialRampToValueAtTime(0.001, t + 3.5); s.start(t, Math.random()); s.stop(t + 3.6); }
   setWind(v) { if (this.wind) this.wind.gain.setTargetAtTime(v, this.ctx.currentTime, 0.5); }
   pigeon() { const c = this.ctx, t = c.currentTime; const o = c.createOscillator(); o.type = 'sine'; const g = c.createGain(); o.connect(g); g.connect(this.amb); let tt = t; for (let i = 0; i < 3; i++) { o.frequency.setValueAtTime(380, tt); o.frequency.linearRampToValueAtTime(300, tt + 0.25); g.gain.setValueAtTime(0, tt); g.gain.linearRampToValueAtTime(0.035, tt + 0.05); g.gain.linearRampToValueAtTime(0, tt + 0.28); tt += 0.4; } o.start(t); o.stop(tt); }
   dog() { const c = this.ctx, t = c.currentTime; for (let i = 0; i < 2; i++) { const tt = t + i * 0.35; const s = this.noiseSrc(); const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 3; const g = c.createGain(); s.connect(f); f.connect(g); g.connect(this.amb); g.connect(this.verb); this.env(g, tt, 0.01, 0.16, 0.05); s.start(tt, Math.random()); s.stop(tt + 0.2); } }

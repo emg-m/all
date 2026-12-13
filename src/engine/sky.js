@@ -90,15 +90,16 @@ export class Environment {
     const sunColor = new THREE.Color().setRGB(1, lerp(0.95, 0.62, dusk), lerp(0.9, 0.42, dusk));
     const moonColor = new THREE.Color(0x8fa6d8);
     if (this.night > 0.5) { this.sun.color.copy(moonColor); this.sun.intensity = 0.32 * smoothstep(0.5, 1, this.night); }
-    else { this.sun.color.copy(sunColor); this.sun.intensity = 3.1 * sunUp; }
+    else { this.sun.color.copy(sunColor); this.sun.intensity = 3.1 * sunUp * (1 - (this.cloud || 0) * 0.72); }
     this.hemi.intensity = this.pmrem ? lerp(0.8, 0.18, this.night) : lerp(1.05, 0.2, this.night);
-    if (this.pmrem) { this.scene.environmentIntensity = lerp(0.32, 0.12, this.night); if (Math.abs(hours - this.lastBake) > 0.2) { this.lastBake = hours; this.bakeIBL(); } }
+    if (this.pmrem) { this.scene.environmentIntensity = lerp(0.32, 0.12, this.night); if (Math.abs(hours - this.lastBake) > 0.2 || Math.abs((this.cloud || 0) - (this.lastCloud || 0)) > 0.08) { this.lastBake = hours; this.lastCloud = this.cloud || 0; this.bakeIBL(); } }
     this.hemi.color.setRGB(lerp(0.74, 0.25, this.night), lerp(0.83, 0.33, this.night), lerp(1.0, 0.55, this.night));
     this.hemi.groundColor.setRGB(lerp(0.5, 0.06, this.night), lerp(0.47, 0.06, this.night), lerp(0.42, 0.09, this.night));
 
     // Fog color
     const fc = this._fogColor.copy(this._dayFog).lerp(this._duskFog, dusk * 0.7).lerp(this._nightFog, this.night);
-    this.fog.color.copy(fc); this.fog.density = this.fogDensity * lerp(1, 1.5, this.night);
+    const cl = this.cloud || 0; fc.lerp(this._cloudFog || (this._cloudFog = new THREE.Color(0x9aa2ab)), cl * 0.7 * (1 - this.night)); this.fog.color.copy(fc); this.fog.density = this.fogDensity * lerp(1, 1.5, this.night) * (1 + cl * 0.9);
+    this.sky.material.uniforms.turbidity.value += cl * 10; this.sky.material.uniforms.rayleigh.value *= 1 - cl * 0.6; this.sky.material.uniforms.mieCoefficient.value = 0.0028 + cl * 0.02;
 
     // Shadow camera follows focus, snapped to texels to avoid shimmering
     const R = this.shadowRange; const texel = (2 * R) / this.shadowRes;

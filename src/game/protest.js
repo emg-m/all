@@ -18,7 +18,7 @@ export class Protest {
   trigger(player, { forced = false, size = null, target = null } = {}) {
     if (this.state !== 'ready' && !forced) return false;
     this.state = 'phone'; this.timer = 3; this.focus = player; this.toSpawn = size ?? this.size; this.spawned = 0;
-    this.spawnRate = 18 + this.reputation * 3; this.extraTarget = target; this.onPhone?.(this.toSpawn);
+    this.spawnRate = 18 + this.reputation * 3; this.extraTarget = target; this.forcedTarget = !!(target && forced); this.onPhone?.(this.toSpawn);
     return true;
   }
 
@@ -62,7 +62,7 @@ export class Protest {
 
   pickTarget(p) {
     const r = this.rnd(); const pl = this.focus;
-    if (this.extraTarget && r < 0.45) { const t = this.extraTarget; return { kind: 'extra', get: () => t, sit: true }; }
+    if (this.extraTarget && r < (this.forcedTarget ? 0.8 : 0.45)) { const t = this.extraTarget; return { kind: 'extra', get: () => t, sit: true }; }
     const chasers = this.police.officers.filter(o => (o.state === 'chase' || o.state === 'search' || o.state === 'suspicious') && Math.hypot(o.x - p.x, o.z - p.z) < 70);
     const jeeps = this.police.jeeps.filter(j => Math.hypot(j.pos.x - p.x, j.pos.z - p.z) < 90);
     if (chasers.length && r < 0.55) { const o = chasers[Math.floor(this.rnd() * chasers.length)]; return { kind: 'officer', get: () => (this.police.officers.includes(o) ? o : pl.pos) }; }

@@ -146,7 +146,7 @@ export class Police {
   canSee(o, ctx, dt) {
     const P = ctx.player; const p = P.pos; if (ctx.invisible) return 0; const dx = p.x - o.x, dz = p.z - o.z; const d = Math.hypot(dx, dz);
     const chasing = o.state === 'chase';
-    let range = ctx.night > 0.5 ? (ctx.lit ? 24 : 13) : 30; if (P.anim.crouch > 0.5) range *= 0.72; if (ctx.disguised && !chasing) range *= 0.8;
+    let range = (ctx.night > 0.5 ? (ctx.lit ? 24 : 13) : 30) * (ctx.weather || 1); if (P.anim.crouch > 0.5) range *= 0.72; if (ctx.disguised && !chasing) range *= 0.8;
     if (chasing) range *= 1.3;
     const veh = P.vehicle;
     if (veh) {

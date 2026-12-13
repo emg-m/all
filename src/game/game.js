@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Renderer } from '../engine/renderer.js';
 import { Environment } from '../engine/sky.js';
+import { Weather } from '../engine/weather.js';
 import { Input } from '../engine/input.js';
 import { Audio } from '../engine/audio.js';
 import { City, ROADS, RH, LANDMARK_NAMES } from '../world/city.js';
@@ -36,7 +37,7 @@ export class Game {
     const pv = new THREE.Vector3(); this.camera.userData.project = (x, y, z) => pv.set(x, y, z).project(this.camera);
     this.env = new Environment(this.scene); this.env.initIBL(this.R.renderer);
     progress(0.1, 'מציירים אבן ירושלמית וטיח…'); await tick();
-    this.city = new City(this.scene, (f) => progress(f, 'בונים את השכונה…')); this.city.build();
+    this.city = new City(this.scene, (f) => progress(f, 'בונים את השכונה…')); this.city.build(); this.weather = new Weather(this.scene, this.city, this.env);
     progress(0.72, 'מסמנים רחובות וסמטאות…'); await tick();
     this.nav = new Nav(this.city);
     this.traffic = new Traffic(this.scene, this.city);
@@ -251,16 +252,32 @@ export class Game {
     const P = this.player.pos; const c = this.curbNear(P.x + 6, P.z + 6); const v = this.traffic.spawn('taxi', { parked: true, ...c }); v.curb = true; this.taxiCD = 60;
     this.navTarget = { x: v.pos.x, z: v.pos.z, label: 'מונית', vehicle: v }; this.ui.toast('🚕 המונית מחכה לך. גש אליה ולחץ F'); this.togglePhone(false); this.audio.horn(Math.hypot(c.x - P.x, c.z - P.z), 'taxi');
   }
-  // GPS route along the road grid: player -> nearest road -> corner -> target road -> target
+  // GPS route: road grid for the long haul (player -> road -> corner -> road), real footpath (A*) for the last leg to the door
   gpsRoute(from, to) {
-    const rp = p => this.police.roadPoint(p);
-    const a = rp(from), b = rp(to);
-    const onX = q => ROADS.some(x => Math.abs(q.x - x) < RH + 0.5); // on a north-south road
-    const corner = onX(a) ? { x: a.x, z: onX(b) ? (Math.abs(a.x - b.x) < 1 ? b.z : ROADS.reduce((m, z) => Math.abs(z - (a.z + b.z) / 2) < Math.abs(m - (a.z + b.z) / 2) ? z : m, ROADS[0])) : b.z } : { x: onX(b) ? b.x : ROADS.reduce((m, x) => Math.abs(x - (a.x + b.x) / 2) < Math.abs(m - (a.x + b.x) / 2) ? x : m, ROADS[0]), z: a.z };
-    const pts = [from, a, corner];
-    if (onX(a) && onX(b) && Math.abs(a.x - b.x) > 1) pts.push({ x: b.x, z: corner.z });
-    if (!onX(a) && !onX(b) && Math.abs(a.z - b.z) > 1) pts.push({ x: corner.x, z: b.z });
-    pts.push(b, to); return pts;
+    const P = this.player.pos; const nav = this.nav;
+    if (Math.hypot(to.x - from.x, to.z - from.z) < 90) { const p = nav.findPath(from.x, from.z, to.x, to.z, 20000); if (p && p.length) return [from, ...p]; }
+    const key = Math.round(to.x) + ',' + Math.round(to.z);
+    if (this._gpsKey !== key) { // pick the road access point with the shortest footpath to the target
+      this._gpsKey = key; this._gpsTail = null; let best = null;
+      const nearR = v => ROADS.slice().sort((p, q) => Math.abs(p - v) - Math.abs(q - v)).slice(0, 2);
+      const cands = [...nearR(to.x).map(x => ({ x, z: to.z })), ...nearR(to.z).map(z => ({ x: to.x, z }))];
+      for (const c of cands) { const p = nav.findPath(c.x, c.z, to.x, to.z, 20000); if (!p || !p.length) continue; let L = Math.hypot(p[0].x - c.x, p[0].z - c.z); for (let i = 1; i < p.length; i++) L += Math.hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z); if (!best || L < best.L) best = { L, c, p }; }
+      this._gpsTail = best;
+    }
+    const tail = this._gpsTail; const b = tail ? tail.c : to;
+    const onX = q => ROADS.some(x => Math.abs(q.x - x) < 0.5);
+    const nr = v => ROADS.reduce((m, x) => Math.abs(x - v) < Math.abs(m - v) ? x : m, ROADS[0]);
+    // head: walk to the nearest road you can actually reach (around buildings if needed)
+    let a = null, head = null;
+    for (const c of [{ x: nr(from.x), z: from.z }, { x: from.x, z: nr(from.z) }].sort((p, q) => Math.hypot(p.x - from.x, p.z - from.z) - Math.hypot(q.x - from.x, q.z - from.z))) {
+      if (nav.lineFree(from.x, from.z, c.x, c.z)) { a = c; head = null; break; }
+      const p = nav.findPath(from.x, from.z, c.x, c.z, 15000); if (p && p.length && (!head || p.length < head.length)) { a = c; head = p; }
+    }
+    if (!a) a = { x: nr(from.x), z: from.z };
+    const pts = [from]; if (head) pts.push(...head); pts.push(a);
+    if (onX(a)) { if (onX(b)) { if (Math.abs(a.x - b.x) > 0.5) { const zc = nr((a.z + b.z) / 2); pts.push({ x: a.x, z: zc }, { x: b.x, z: zc }); } } else pts.push({ x: a.x, z: b.z }); }
+    else { if (!onX(b)) { if (Math.abs(a.z - b.z) > 0.5) { const xc = nr((a.x + b.x) / 2); pts.push({ x: xc, z: a.z }, { x: xc, z: b.z }); } } else pts.push({ x: b.x, z: a.z }); }
+    pts.push(b); if (tail) pts.push(...tail.p); pts.push(to); return pts;
   }
   guidanceTarget() {
     const m = this.markers(); if (this.navTarget) { const t = this.navTarget; if (t.vehicle) { t.x = t.vehicle.pos.x; t.z = t.vehicle.pos.z; if (this.driving.v === t.vehicle) { this.navTarget = null; return m[0] || null; } } return { x: t.x, z: t.z, color: '#7aff9a' }; }
@@ -425,7 +442,9 @@ export class Game {
     else if (playing || mode === 'paused' || mode === 'arrested') { if (this.player.boarded) this.player.pos.copy(this.player.boarded.pos); this.rig.update(playing ? dt : 0, playing && !this.ui.mapOpen ? inp : { lookDelta: () => ({ dx: 0, dy: 0 }), wheel: 0, moveAxis: () => ({ x: 0, y: 0 }), down: () => false }, this.player, { zoomOut: this.player.boarded ? 3.2 : 1 }); }
     // environment & rendering
     const focus = mode === 'menu' ? this._menuFocus || this.player.pos : this.player.pos;
+    this.weather.update(mode === 'play' ? dt : dt * 0.2, this.camera, this.state.hours); this.env.cloud = this.weather.cloud;
     this.env.update(this.state.hours, focus, dt);
+    if (this.audio.ctx && this.audio.setRain) this.audio.setRain(this.weather.rain * (this.player.vehicle && !this.player.vehicle.T.open ? 0.22 : 0.4));
     this.city.setNight(this.env.night, focus, this.R.quality.lampLights); this.city.updateLOD(this.camera.position, this.R.quality.detailDist);
     this.R.renderer.toneMappingExposure = this.env.exposure();
     this.R.setFx({ night: this.env.night, alert: this.wanted.stars > 0 && !this.wanted.lost ? Math.min(1, 0.4 + this.wanted.stars * 0.12) : 0, time: this.state.time });
@@ -475,7 +494,7 @@ export class Game {
       let under = false; for (const c of this.city.covers) if ((c.x - P.pos.x) ** 2 + (c.z - P.pos.z) ** 2 < c.r * c.r) { under = true; break; }
       const b = this.city.landmarks.base.inside; const inBase = P.pos.x > b.x0 && P.pos.x < b.x1 && P.pos.z > b.z0 && P.pos.z < b.z1;
       const prisonerOut = P.outfitKey === 'prisoner' && !this.jail.insideOrOnWall();
-      const pctx = { ...ctxBase, night, lit, crowdDensity: dens, invisible: this.jail.legit(), underCover: under || P.pos.y < -1, stars: this.wanted.stars, disguised: P.outfitKey !== 'default', suspiciousAct: this.susT > 0 || inBase || prisonerOut, traffic: true, reckless: this.driving.reckless };
+      const pctx = { ...ctxBase, night, lit, crowdDensity: dens, weather: this.weather.visionFactor(), invisible: this.jail.legit(), underCover: under || P.pos.y < -1, stars: this.wanted.stars, disguised: P.outfitKey !== 'default', suspiciousAct: this.susT > 0 || inBase || prisonerOut, traffic: true, reckless: this.driving.reckless };
       this.police.update(dt, pctx);
       if (inBase && this.police.anySees && this.wanted.stars < 3) this.wanted.set(3);
       this.wanted.update(dt, { player: P, crowdDensity: dens });
