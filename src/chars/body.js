@@ -163,6 +163,14 @@ export function computePose(st, P) {
   }
   const ph2 = st.phone || 0;
   if (ph2 > 0) { P.shR = P.shR * (1 - ph2) + 0.9 * ph2; P.elR = P.elR * (1 - ph2) + 1.9 * ph2; P.head = P.head * (1 - ph2) - 0.35 * ph2; }
+  const rd = st.ride || 0;
+  if (rd > 0) { // seated on a scooter / bicycle (pedalling if st.pedal)
+    const pd = st.pedal ? Math.sin(ph) : 0;
+    P.pelvisY = st.seatY ?? 0.62; P.bob = 0; P.lean = st.pedal ? 0.32 : 0.12; P.twist = 0; P.head = -P.lean * 0.4;
+    P.hipL = 1.25 + pd * 0.45; P.hipR = 1.25 - pd * 0.45; P.knL = 1.35 - pd * 0.5; P.knR = 1.35 + pd * 0.5;
+    if (!st.pedal) { P.hipL = P.hipR = 1.05; P.knL = P.knR = 1.15; }
+    P.shL = P.shR = -0.95 - P.lean; P.elL = P.elR = 0.35; P.spreadL = P.spreadR = 0.22;
+  }
   const th = st.throwT || 0;
   if (th > 0) { P.shR = -2.2 + (1 - th) * 2.8; P.elR = 0.4; }
   return P;

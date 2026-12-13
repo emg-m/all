@@ -3,10 +3,10 @@ const ACTION_KEYS = {
   jump: ['Space'], crouch: ['KeyC', 'ControlLeft'], interact: ['KeyE'], protest: ['KeyQ'], camera: ['KeyV'],
   map: ['KeyM'], missions: ['Tab'], menu: ['Escape', 'KeyP'], sprint: ['ShiftLeft', 'ShiftRight'], throw: ['KeyG'],
   up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  skip: ['Enter', 'NumpadEnter'],
+  skip: ['Enter', 'NumpadEnter'], vehicle: ['KeyF'], horn: ['KeyH'], phone: ['KeyT'],
 };
 // Gamepad standard mapping
-const PAD = { jump: 0, crouch: 1, interact: 2, camera: 3, protest: 4, throw: 5, sprint: 10, menu: 9, map: 8, missions: 12, skip: 0 };
+const PAD = { jump: 0, crouch: 1, interact: 2, camera: 3, protest: 4, throw: 5, sprint: 10, menu: 9, map: 8, missions: 12, skip: 0, vehicle: 13, horn: 11 };
 
 export class Input {
   constructor(dom) {
@@ -63,6 +63,7 @@ export class Input {
     let x = 0, y = 0; if (!this.enabled) return { x, y };
     if (this.down('up')) y += 1; if (this.down('down')) y -= 1; if (this.down('left')) x -= 1; if (this.down('right')) x += 1;
     x += this.padState.lx; y -= this.padState.ly;
+    if (this.pad) { y += (this.pad.buttons[7]?.value || 0) - (this.pad.buttons[6]?.value || 0); }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     return { x, y };
   }

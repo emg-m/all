@@ -16,6 +16,8 @@ import { Wanted } from './wanted.js';
 import { Protest } from './protest.js';
 import { MAIN, SIDE } from './missions.js';
 import { UI } from '../ui/ui.js';
+import { Driving } from './driving.js';
+import { outfit } from '../chars/body.js';
 import { clamp } from '../engine/util.js';
 
 const SAVE_KEY = 'habachur-save-v1', SET_KEY = 'habachur-settings-v1';
@@ -48,6 +50,9 @@ export class Game {
     this.rig = new CameraRig(this.camera, this.city);
     this.audio = new Audio();
     this.ui = new UI(document.getElementById('ui'));
+    this.driving = new Driving(this);
+    this.traffic.onSpawnOpen = v => this.people.add({ kind: 'rider', outfit: outfit('civ', Math.random), x: v.pos.x, z: v.pos.z, yaw: v.yaw });
+    this.traffic.onRemoveRider = a => { a.dead = true; };
     progress(0.86, 'מפזרים אנשים ברחובות…'); await tick();
     this.populate();
     this.R.setup(this.scene, this.camera);
@@ -77,7 +82,8 @@ export class Game {
     for (const [k, name] of [['friend1', 'ברוך'], ['friend2', 'נחמן'], ['friend3', 'זלמן']]) { const f = L[k]; if (f) { const a = this.people.addNPC(f.door.x + 1.2, f.door.z, 0, { name }); if (a) a.lookAtPlayer = true; } }
     const pc = q === 'low' ? 10 : q === 'high' ? 18 : 14;
     this.police.populate(pc);
-    const cars = q === 'low' ? 12 : q === 'high' ? 26 : 18; for (let i = 0; i < cars; i++) this.traffic.spawn('car');
+    const cars = q === 'low' ? 14 : q === 'high' ? 30 : 22; for (let i = 0; i < cars; i++) this.traffic.spawn('car');
+    this.traffic.spawnParked(q === 'low' ? 30 : q === 'high' ? 60 : 45);
     for (let i = 0; i < 2; i++) this.traffic.spawn('bus');
     const st = L.station; this.traffic.spawn('bus', { parked: true, x: st.bays[0].x, z: st.bays[0].z, ry: Math.PI / 2 }); this.traffic.spawn('bus', { parked: true, x: st.bays[2].x, z: st.bays[2].z, ry: Math.PI / 2 });
     for (const p of L.base.parking) this.traffic.spawn('jeep', { parked: true, x: p.x, z: p.z, ry: 0 });
@@ -116,7 +122,9 @@ export class Game {
     P.events.step = (surf, k) => A.footstep(surf, k);
     P.events.land = () => A.thud();
     P.events.stoneLand = (p) => { A.stone(p.distanceTo(this.camera.position)); this.police.noise(p.x, p.z, 18, 'stone'); };
-    this.police.barkCB = (o, text, type) => { this.ui.bubble(o, text, 'police', 2200); if (type === 'chase' || type === 'lost') A.radio(); if (type === 'suspicious') A.ui('suspicious'); };
+    this.police.barkCB = (o, text, type) => { this.ui.bubble(o, text, 'police', 2200); const d = Math.hypot(o.x - P.pos.x, o.z - P.pos.z);
+      if (!A.speak(text, { dist: d, pitch: 0.8, rate: 1.15 })) A.voice(d, 0.85, 4 + Math.floor(Math.random() * 4), type === 'chase' ? 1 : 0.7);
+      if (type === 'chase' || type === 'lost') A.radio(); if (type === 'chase') A.whistle(d); if (type === 'suspicious') A.ui('suspicious'); };
     this.police.onChaseStart = () => { A.ui('alert'); A.radio(); };
     this.protest.onBubble = (a, text) => this.ui.bubble(a, text, 'chant', 2400);
     this.protest.onPhone = (n) => { A.ui('phone'); this.ui.phoneMsg([['יוסי', 'החוטפים הגיעו! 📍 שלחתי מיקום', true], ['צבע שחור', `⚫ צבע שחור! החוטפים הגיעו! כולם לצאת לרחוב`], ['קבוצת השכונה', `יוצאים! ~${n} חברים בדרך 🏃`]]); this.player.anim.phone = 1; setTimeout(() => (this.player.anim.phone = 0), 2500); };
@@ -148,6 +156,7 @@ export class Game {
     if (this.player.boarded) this.unboardBus();
   }
   startMain(i) {
+    if (this.driving.active) this.driving.exit(true);
     this.cleanupMission(); if (this.side) this.endSide(false);
     if (i >= MAIN.length) { this.freeRoamAt(); return; }
     const def = MAIN[i]; this.state.mainIndex = i;
@@ -187,6 +196,7 @@ export class Game {
   }
   freeRoamAt() { const h = this.city.landmarks.home; this.player.teleport(h.x, h.z, 0); this.setTime(this.state.hours); }
   retry() {
+    if (this.driving.active) this.driving.exit(true);
     this.ui.hideArrest(); this.state.mode = 'play'; this.input.requestLock(); this.wanted.reset(); this.police.calmDown(); this.police.clearRoadblocks(); this.police.arrest = 0;
     for (const o of [...this.police.officers]) if (o.role === 'responder') this.police.removeOfficer(o);
     if (this.mission) this.startMain(this.mission.i); else { this.freeRoamAt(); }
@@ -270,6 +280,7 @@ export class Game {
     for (const k of ['friend1', 'friend2', 'friend3']) { const f = this.city.landmarks[k]; if (f) consider({ x: f.door.x, z: f.door.z, radius: 2.4, label: this.disguiseCD > 0 ? `החבר צריך עוד ${Math.ceil(this.disguiseCD)} שנ'` : 'להחליף בגדים אצל חבר' }, () => { if (this.disguiseCD > 0) return; this.disguiseCD = 60; const opts = DISGUISES.filter(d => d !== this.player.outfitKey); this.applyDisguise(opts[Math.floor(Math.random() * opts.length)]); }); }
     if (best) return best;
     const b = this.player.nearestBuiltin(); if (b) return { label: b.label, cb: () => this.player.doInteractBuiltin(b) };
+    const v = this.driving.canEnter(); if (v) return { label: `F / E · ${v.hasDriver && !v.parked ? 'לבקש טרמפ מה' : 'לקחת את ה'}${v.name}`, cb: () => this.driving.enter(v) };
     return null;
   }
 
@@ -301,7 +312,7 @@ export class Game {
     this.R.renderer.toneMappingExposure = this.env.exposure();
     this.R.setFx({ night: this.env.night, alert: this.wanted.stars > 0 && !this.wanted.lost ? Math.min(1, 0.4 + this.wanted.stars * 0.12) : 0, time: this.state.time });
     // audio
-    this.audio.update(dt, { stars: this.wanted.stars, night: this.env.night, crowd: this.crowdLevel || 0, chanting: (this.crowdLevel || 0) > 0.05, siren: this.sirenLevel || 0 });
+    this.audio.update(dt, { detect: mode === 'play' ? this.police.detection : 0, lost: this.wanted.lost, tired: mode === 'play' && (this.player.exhausted || (this.player.sprinting && this.player.stamina < 0.35)), stars: mode === 'play' ? this.wanted.stars : 0, night: this.env.night, crowd: this.crowdLevel || 0, chanting: (this.crowdLevel || 0) > 0.05, siren: this.sirenLevel || 0 });
     // UI
     if (playing || mode === 'paused') {
       this.ui.updateHUD(this.hudState());
@@ -320,31 +331,40 @@ export class Game {
     this.susT = Math.max(0, this.susT - dt); this.disguiseCD = Math.max(0, this.disguiseCD - dt);
     // player
     if (!menu) {
-      P.update(dt, this.rig.moveYaw, active);
-      if (!P.boarded) this.traffic.pushOut(P.pos, P.radius);
-      if (active) {
+      const D = this.driving;
+      if (D.active) { D.update(dt, active); if (active && (inp.hit('vehicle') || inp.hit('interact'))) D.exit(); }
+      else {
+        P.update(dt, this.rig.moveYaw, active); this.audio.setEngine(null);
+        if (!P.boarded) this.traffic.pushOut(P.pos, P.radius);
+      }
+      if (active && !D.active) {
         const it = this.gatherInteract(); this.curInteract = it;
         if (it && inp.hit('interact')) { it.cb(); this.audio.ui('click'); }
+        else if (inp.hit('vehicle')) { const v = D.canEnter(); if (v) D.enter(v); }
         if (inp.hit('throw')) { if (P.throwStone(this.rig.aimDir())) this.audio.whoosh(); }
         if (inp.hit('protest')) this.tryProtest();
-      } else this.curInteract = null;
+      } else { this.curInteract = D.active ? { label: `${D.v.name} · ${Math.round(D.v.speed * 3.6)} קמ"ש · F לרדת` } : null; if (active && D.active && inp.hit('protest')) this.tryProtest(); }
     }
     // world systems
     const ctxBase = { player: P, time: this.state.time, camPos: this.camera.position };
     this.people.update(dt, { ...ctxBase, flow: this.protest.flow.valid ? this.protest.flow : null });
     this.people.crowd.update(this.camera.position, dt, this.R.quality.crowdDetailDist, 170);
-    this.people.cleanup();
+    this.people.cleanup(dt, this.player);
     if (!menu) {
       const night = this.env.night; const lit = this.city.lightLevelAt(P.pos.x, P.pos.z, night) > 0.55;
       const dens = this.people.density(P.pos.x, P.pos.z, 2.6) ;
       let under = false; for (const c of this.city.covers) if ((c.x - P.pos.x) ** 2 + (c.z - P.pos.z) ** 2 < c.r * c.r) { under = true; break; }
       const b = this.city.landmarks.base.inside; const inBase = P.pos.x > b.x0 && P.pos.x < b.x1 && P.pos.z > b.z0 && P.pos.z < b.z1;
-      const pctx = { ...ctxBase, night, lit, crowdDensity: dens, underCover: under || P.pos.y < -1, stars: this.wanted.stars, disguised: P.outfitKey !== 'default', suspiciousAct: this.susT > 0 || inBase, traffic: true };
+      const pctx = { ...ctxBase, night, lit, crowdDensity: dens, underCover: under || P.pos.y < -1, stars: this.wanted.stars, disguised: P.outfitKey !== 'default', suspiciousAct: this.susT > 0 || inBase, traffic: true, reckless: this.driving.reckless };
       this.police.update(dt, pctx);
       if (inBase && this.police.anySees && this.wanted.stars < 3) this.wanted.set(3);
       this.wanted.update(dt, { player: P, crowdDensity: dens });
       this.protest.update(dt, { ...ctxBase });
       this.crowdInfo = dens;
+      if (this.driving.active && this.wanted.stars > 0) { // pinned by a jeep
+        const v = this.driving.v; let pin = false; for (const j of this.police.jeeps) if (Math.hypot(j.pos.x - v.pos.x, j.pos.z - v.pos.z) < (j.len + v.len) / 2 + 0.8 && v.speed < 2.5) pin = true;
+        if (pin) this.police.arrest = Math.min(1, this.police.arrest + dt / 2.2);
+      }
       if (this.police.arrest >= 1 && this.state.mode === 'play') this.arrested();
       this.updateMission(dt);
       // follower NPC (mission 7)
@@ -353,10 +373,15 @@ export class Game {
       this.saveT += dt; if (this.saveT > 30 && this.wanted.stars === 0 && !this.mission) { this.saveT = 0; this.save(); }
     } else this.police.crowd.update(this.camera.position, dt, 90, 200);
     // traffic
-    this.traffic.update(dt, { player: menu ? null : P, night: this.env.night, isBlockedAt: (v, ahead) => { const n = this.people.near(v.pos.x + Math.sin(v.yaw) * (v.len / 2 + 2), v.pos.z + Math.cos(v.yaw) * (v.len / 2 + 2), 3, this._tb || (this._tb = [])).length; return n > 0; }, onHonk: v => this.audio.horn(v.pos.distanceTo(this.camera.position)) });
+    this.traffic.update(dt, { player: menu ? null : P, night: this.env.night, isBlockedAt: (v, ahead) => { const n = this.people.near(v.pos.x + Math.sin(v.yaw) * (v.len / 2 + 2), v.pos.z + Math.cos(v.yaw) * (v.len / 2 + 2), 3, this._tb || (this._tb = [])).length; return n > 0; }, onHonk: v => this.audio.horn(v.pos.distanceTo(this.camera.position), v.type),
+      pursuitTarget: !menu && P.vehicle && this.wanted.stars >= 2 ? { x: P.pos.x, z: P.pos.z, vx: P.vehicle.vel.x, vz: P.vehicle.vel.y } : null,
+      onCrash: (v, imp) => this.audio.crash(imp, v.pos.distanceTo(this.camera.position)) });
     // audio levels
     let near = 0; const cam = this.camera.position; for (const a of this.people.agents) if (a.kind === 'protester' && (a.x - cam.x) ** 2 + (a.z - cam.z) ** 2 < 1600) near++;
     this.crowdLevel = near / 80;
+    let hum = 0; for (const v of this.traffic.vehicles) { if (v.parked || v.abandoned || v === P.vehicle || v.speed < 1) continue; const d = v.pos.distanceTo(cam); if (d < 40) hum += (1 - d / 40) * Math.min(1, v.speed / 10) * (v.type === 'bus' || v.type === 'truck' ? 1.6 : v.type === 'bicycle' ? 0 : 0.7); }
+    this.audio.setTrafficHum && this.audio.ctx && this.audio.setTrafficHum(hum * 0.18);
+    this.audio.ctx && this.audio.setWind(Math.min(0.35, Math.max(0, (P.pos.y - 5) / 20)) + (P.vehicle ? Math.min(0.2, P.vehicle.speed / 120) : 0));
     let sir = 0; for (const j of this.police.jeeps) if (j.sirens) sir = Math.max(sir, 1 - j.pos.distanceTo(cam) / 160); this.sirenLevel = Math.max(0, sir);
   }
 

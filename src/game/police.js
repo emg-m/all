@@ -129,15 +129,35 @@ export class Police {
   noise(x, z, radius, kind = 'noise') { this.noiseEvents.push({ x, z, radius, kind }); }
   bark(o, type) { if (o.barkT > 0 || !this.barkCB) return; o.barkT = 4 + this.rnd() * 3; const arr = BARKS[type]; this.barkCB(o, arr[Math.floor(this.rnd() * arr.length)], type); }
 
+  // officers leap out of a vehicle's path (never touched)
+  dodgeVehicle(v) {
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); const sp = Math.hypot(v.vel.x, v.vel.y); if (sp < 1.2) return 0; const reach = v.len / 2 + 1.5 + sp * 0.55; let n = 0;
+    for (const o of this.officers) {
+      const rx = o.x - v.pos.x, rz = o.z - v.pos.z; if (Math.abs(rx) > 20 || Math.abs(rz) > 20) continue; const along = rx * fx + rz * fz; const side = rx * fz - rz * fx;
+      if (along < -v.len / 2 || along > reach || Math.abs(side) > v.wid / 2 + 1.1) continue;
+      const dir = side >= 0 ? 1 : -1; const push = Math.min(1, (v.wid / 2 + 1.2 - Math.abs(side))) ; const nx = o.x + fz * dir * push, nz = o.z - fx * dir * push;
+      if (this.city.navFree(nx, nz)) { o.x = nx; o.z = nz; } o.speed = 3; n++; if (along < v.len / 2 + 1) n += 2;
+      if (o.state !== 'chase' && o.state !== 'search') { o.sus = Math.max(o.sus, 0.5); o.state = 'suspicious'; o.target = { x: v.pos.x, z: v.pos.z }; this.bark(o, 'suspicious'); }
+    }
+    return n;
+  }
+
   // ---------- perception ----------
   canSee(o, ctx, dt) {
     const P = ctx.player; const p = P.pos; const dx = p.x - o.x, dz = p.z - o.z; const d = Math.hypot(dx, dz);
     const chasing = o.state === 'chase';
     let range = ctx.night > 0.5 ? (ctx.lit ? 24 : 13) : 30; if (P.anim.crouch > 0.5) range *= 0.72; if (ctx.disguised && !chasing) range *= 0.8;
-    if (chasing) range *= 1.3; if (d > range) return 0;
+    if (chasing) range *= 1.3;
+    const veh = P.vehicle;
+    if (veh) {
+      if (veh.T.open) range *= 1.1;
+      else if (!chasing && ctx.stars === 0 && !(ctx.reckless > 0.6 && d < 28)) return d < 4.5 && veh.speed < 2.5 && this.city.los(o.x, o.y + 1.65, o.z, p.x, p.y + 1.2, p.z) ? 0.6 : 0; // can't tell who's behind the windscreen
+      else range *= 1.5;
+    }
+    if (d > range) return 0;
     const ang = Math.abs(angleDiff(o.yaw, Math.atan2(dx, dz))); const fov = chasing ? FOV * 1.8 : FOV;
     if (ang > fov && d > 1.6) return 0;
-    if (P.hidden) { if (P.hidden.full) return o.sawHide && d < 8 ? 1 : 0; if (d > 3.5) return 0; }
+    if (P.hidden && !veh) { if (P.hidden.full) return o.sawHide && d < 8 ? 1 : 0; if (d > 3.5) return 0; }
     if (ctx.crowdDensity >= 4 && !(chasing && d < 4)) { if (d > 6) return 0; }
     if (!this.city.los(o.x, o.y + 1.65, o.z, p.x, p.y + (P.anim.crouch > 0.5 ? 0.9 : 1.4), p.z)) return 0;
     // visibility 0..1
@@ -186,7 +206,7 @@ export class Police {
       }
       maxSus = Math.max(maxSus, o.state === 'chase' ? 1 : o.sus);
       this.think(o, dt, ctx);
-      if (o.state === 'chase' && Math.hypot(p.x - o.x, p.z - o.z) < 1.35 && Math.abs(p.y - o.y) < 1.2 && !P.ladder && !(P.hidden && P.hidden.full && !o.sawHide)) arrestNear = true;
+      if (o.state === 'chase' && Math.hypot(p.x - o.x, p.z - o.z) < (P.vehicle ? (P.vehicle.speed < 1.5 ? P.vehicle.wid / 2 + 1.5 : 0) : 1.35) && Math.abs(p.y - o.y) < 1.6 && !P.ladder && !(P.hidden && P.hidden.full && !o.sawHide)) arrestNear = true;
     }
     // drone
     this.updateDrone(dt, ctx);
@@ -310,7 +330,12 @@ export class Police {
   updateJeeps(dt, ctx) {
     const P = ctx.player.pos;
     for (const j of this.jeeps) {
-      j.chase = (ctx.stars >= 2 && this.lastSeen) ? this.lastSeen : null; j.sirens = !!j.chase;
+      j.chase = (ctx.stars >= 2 && this.lastSeen) ? this.lastSeen : null; j.sirens = !!j.chase || j.pursuit;
+      const dP = Math.hypot(j.pos.x - P.x, j.pos.z - P.z);
+      const wantPursuit = !!ctx.player.vehicle && ctx.stars >= 2 && dP < 140 && !j.surrounded;
+      if (wantPursuit && !j.pursuit) { j.pursuit = true; j.pts = []; }
+      else if (!wantPursuit && j.pursuit) { j.pursuit = false; if (dP < 30 && ctx.stars > 0) { j.halt = 7; j.stopFor = 1; } else this.traffic.rejoin(j); }
+      j.surroundedSlow = j.surrounded ? 0 : 1;
       // stuck because of protesters?
       const n = this.people.near(j.pos.x, j.pos.z, 4.5, this._jn || (this._jn = []), a => a.kind === 'protester').length;
       j.surrounded = n >= 6;

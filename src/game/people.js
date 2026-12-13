@@ -9,7 +9,7 @@ export class People {
   constructor(scene, city, nav, geos, mats, capacity = 720) {
     this.city = city; this.nav = nav; this.rnd = mulberry32(77);
     this.crowd = new Crowd(scene, capacity, 'civ', geos, mats);
-    this.agents = []; this.grid = new Map(); this._dir = { x: 0, z: 0 };
+    this.agents = []; this.temp = []; this.grid = new Map(); this._dir = { x: 0, z: 0 };
   }
   add(a) { a.y = a.y ?? 0.15; a.yaw = a.yaw ?? 0; a.vx = 0; a.vz = 0; if (a.scale === undefined) a.scale = a.outfit?.boy ? 0.64 + Math.random() * 0.1 : 0.94 + Math.random() * 0.1; if (a.outfit?.boy && a.speed) a.speed *= 1.1; if (this.crowd.add(a) < 0) return null; this.agents.push(a); return a; }
   remove(a) { this.crowd.remove(a); const i = this.agents.indexOf(a); if (i >= 0) this.agents.splice(i, 1); }
@@ -58,6 +58,19 @@ export class People {
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const c = this.grid.get(i * 1000 + j); if (!c) continue; for (const a of c) if ((a.x - x) ** 2 + (a.z - z) ** 2 < r2 && (!filter || filter(a))) out.push(a); }
     return out;
   }
+  // agents in front of a moving vehicle leap aside; returns how many were in the way
+  dodgeVehicle(v, extra = 0) {
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); const sp = Math.hypot(v.vel.x, v.vel.y); if (sp < 1.2) return 0;
+    const reach = v.len / 2 + 1.5 + sp * 0.55; let n = 0;
+    for (const a of this.near(v.pos.x + fx * reach * 0.5, v.pos.z + fz * reach * 0.5, reach * 0.6 + v.wid, this._dv || (this._dv = []))) {
+      if (a.kind === 'rider' || a.dodge) continue;
+      const rx = a.x - v.pos.x, rz = a.z - v.pos.z; const along = rx * fx + rz * fz; const side = rx * fz - rz * fx;
+      if (along < -v.len / 2 || along > reach || Math.abs(side) > v.wid / 2 + 1.1 + extra) continue;
+      const dir = side >= 0 ? 1 : -1; const s = 5 + sp * 0.25; a.dodge = { vx: fz * dir * s, vz: -fx * dir * s, t: 0.45 }; n++;
+      if (along < v.len / 2 + 1) n += 2;
+    }
+    return n;
+  }
   density(x, z, r = 3) { return this.near(x, z, r, this._tmp || (this._tmp = [])).length; }
 
   // move with nav-grid wall sliding
@@ -95,6 +108,11 @@ export class People {
           break;
         }
         case 'protester': this.updateProtester(a, dt, ctx); continue;
+        case 'rider': continue; // placed by traffic
+      }
+      if (a.dodge) { // jump out of a vehicle's way (no contact, ever)
+        a.dodge.t -= dt; this.step(a, a.dodge.vx, a.dodge.vz, dt); an.cheer = 0.8; an.speed = 3; an.phase += dt * 9;
+        a.y = this.city.baseGround(a.x, a.z); if (a.dodge.t <= 0) { a.dodge = null; an.cheer = 0; } continue;
       }
       // separation from neighbours and player
       let sx = 0, sz = 0; this.near(a.x, a.z, 0.9, tmp);
@@ -164,5 +182,8 @@ export class People {
     a.y = this.city.baseGround(a.x, a.z);
   }
 
-  cleanup() { for (let i = this.agents.length - 1; i >= 0; i--) if (this.agents[i].dead) this.remove(this.agents[i]); }
+  cleanup(dt = 0, player = null) {
+    for (let i = this.temp.length - 1; i >= 0; i--) { const a = this.temp[i]; a.leaveT -= dt; if (a.leaveT <= 0 && (!player || Math.hypot(a.x - player.pos.x, a.z - player.pos.z) > 25)) { a.dead = true; this.temp.splice(i, 1); } }
+    for (let i = this.agents.length - 1; i >= 0; i--) if (this.agents[i].dead) this.remove(this.agents[i]);
+  }
 }
