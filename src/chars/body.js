@@ -1,7 +1,7 @@
 // Procedural humanoid: shared part geometry, pose computation, single-character rig and instanced crowd renderer
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeArmband, makeFabric } from '../engine/textures.js';
+import { makeArmband, makeFabric, makeFace } from '../engine/textures.js';
 
 export const HIP_Y = 0.92, THIGH = 0.45, SHIN = 0.44, UARM = 0.3, FARM = 0.27;
 
@@ -14,16 +14,22 @@ export function makePartGeometries(hi = false) {
   const s = hi ? 2 : 1; const G = {};
   // long frock-like jacket torso, from y=-0.3 to 0.56 (relative to pelvis)
   const prof = [[0.0, -0.33], [0.215, -0.33], [0.2, -0.1], [0.175, 0.05], [0.18, 0.25], [0.215, 0.45], [0.2, 0.52], [0.09, 0.57], [0.0, 0.58]].map(([r, y]) => new THREE.Vector2(r, y));
-  const torso = new THREE.LatheGeometry(prof, hi ? 16 : 8); torso.scale(1, 1, 0.68); G.torso = torso;
+  const torsoL = new THREE.LatheGeometry(prof, hi ? 18 : 10); torsoL.scale(1, 1, 0.68);
+  const lapel = k => { const g = new THREE.BoxGeometry(0.055, 0.26, 0.018); g.rotateZ(k * 0.32); g.translate(k * 0.06, 0.41, 0.142); return g; };
+  const buttons = [0.22, 0.12, 0.02].map(y => { const b = new THREE.SphereGeometry(0.011, 5, 4); b.translate(0.012, y, 0.128); return b; });
+  const pocket = k => { const g = new THREE.BoxGeometry(0.09, 0.012, 0.02); g.translate(k * 0.11, 0.0, 0.122); return g; };
+  const torso = merge([torsoL, lapel(-1), lapel(1), ...buttons, pocket(-1), pocket(1)]); G.torso = torso;
   // shirt V + collar
   const shirt = new THREE.CylinderGeometry(0.0, 0.085, 0.24, 3 * s + 1, 1); shirt.rotateZ(Math.PI); shirt.scale(1, 1, 0.35); shirt.translate(0, 0.42, 0.125);
   const collar = new THREE.CylinderGeometry(0.062, 0.07, 0.05, 8 * s); collar.translate(0, 0.575, 0.0);
   G.shirt = merge([shirt, collar]);
   const head = new THREE.SphereGeometry(0.105, hi ? 20 : 9, hi ? 14 : 7); head.scale(0.92, 1.12, 1.0); head.translate(0, 0.12, 0.005);
-  const nose = new THREE.ConeGeometry(0.02, 0.05, 5); nose.rotateX(Math.PI / 2); nose.translate(0, 0.11, 0.105);
-  const ears = [-1, 1].map(k => { const e = new THREE.SphereGeometry(0.025, 5, 4); e.scale(0.5, 1, 0.8); e.translate(k * 0.098, 0.11, 0); return e; });
-  const neck = new THREE.CylinderGeometry(0.045, 0.05, 0.08, 8); neck.translate(0, 0.0, 0);
-  G.head = merge([head, nose, ...ears, neck]);
+  const nose = new THREE.ConeGeometry(0.019, 0.055, hi ? 8 : 5); nose.rotateX(Math.PI / 2 + 0.25); nose.translate(0, 0.108, 0.106);
+  const ears = [-1, 1].map(k => { const e = new THREE.SphereGeometry(0.026, 6, 5); e.scale(0.45, 1, 0.8); e.translate(k * 0.097, 0.115, -0.005); return e; });
+  const neck = new THREE.CylinderGeometry(0.047, 0.052, 0.1, 8); neck.translate(0, 0.0, 0);
+  const jaw = new THREE.SphereGeometry(0.072, hi ? 14 : 8, hi ? 8 : 5, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55); jaw.scale(1.0, 0.9, 1.0); jaw.translate(0, 0.085, 0.022);
+  for (const g of [nose, ...ears, neck, jaw]) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.75, 0.5); }
+  G.head = merge([head, nose, ...ears, neck, jaw]);
   const beard = new THREE.SphereGeometry(0.085, hi ? 14 : 7, hi ? 8 : 4, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.65); beard.scale(1.05, 1.35, 0.85); beard.translate(0, 0.085, 0.03);
   const peyL = new THREE.CylinderGeometry(0.012, 0.008, 0.13, 5); peyL.translate(-0.093, 0.04, 0.025);
   const peyR = peyL.clone(); peyR.translate(0.186, 0, 0);
@@ -38,16 +44,26 @@ export function makePartGeometries(hi = false) {
   G.hatBrim = merge([brim, band]);
   const beret = new THREE.SphereGeometry(0.125, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5); beret.scale(1.05, 0.42, 1.05); beret.rotateZ(-0.25); beret.translate(-0.025, 0.2, 0);
   G.beret = beret;
+  const kip = new THREE.SphereGeometry(0.078, 10, 4, 0, Math.PI * 2, 0, Math.PI * 0.32); kip.scale(1, 0.6, 1); kip.translate(0, 0.17, -0.025); G.kippa = kip;
+  const vprof = [[0.0, 0.02], [0.215, 0.02], [0.205, 0.2], [0.225, 0.46], [0.12, 0.53], [0.0, 0.53]].map(([r, y]) => new THREE.Vector2(r, y));
+  const vest = new THREE.LatheGeometry(vprof, hi ? 14 : 8); vest.scale(1, 1, 0.74);
+  const pouches = [-1, 0, 1].map(k => { const b = new THREE.BoxGeometry(0.08, 0.09, 0.05); b.translate(k * 0.1, 0.12, 0.155); return b; });
+  const radio = new THREE.BoxGeometry(0.05, 0.11, 0.035); radio.translate(0.14, 0.38, 0.15);
+  G.vest = merge([vest, ...pouches, radio]);
   const lens = k => { const t = new THREE.TorusGeometry(0.03, 0.005, 5, 12); t.translate(k * 0.042, 0.13, 0.102); return t; };
   const bridge = new THREE.BoxGeometry(0.025, 0.005, 0.005); bridge.translate(0, 0.135, 0.104);
   const arms = [-1, 1].map(k => { const b = new THREE.BoxGeometry(0.005, 0.005, 0.1); b.translate(k * 0.072, 0.135, 0.055); return b; });
   G.glasses = merge([lens(-1), lens(1), bridge, ...arms]);
   G.upperArm = capsule(0.058, UARM, hi ? 12 : 6, hi ? 4 : 2);
   G.forearm = capsule(0.05, FARM, hi ? 12 : 6, hi ? 4 : 2);
-  const hand = new THREE.SphereGeometry(0.045, 7, 5); hand.scale(0.8, 1.15, 0.55); hand.translate(0, -0.035, 0); G.hand = hand;
-  G.thigh = capsule(0.078, THIGH, hi ? 12 : 6, hi ? 4 : 2);
-  G.shin = capsule(0.063, SHIN, hi ? 12 : 6, hi ? 4 : 2);
-  const shoe = new THREE.BoxGeometry(0.1, 0.07, 0.25); shoe.translate(0, -0.035, 0.045); G.shoe = merge([shoe]);
+  const palm = new THREE.SphereGeometry(0.045, hi ? 10 : 7, hi ? 8 : 5); palm.scale(0.8, 1.2, 0.55); palm.translate(0, -0.04, 0);
+  const thumb = new THREE.CapsuleGeometry(0.013, 0.03, 2, 5); thumb.rotateZ(0.5); thumb.translate(0.03, -0.03, 0.015);
+  G.hand = merge([palm, thumb]);
+  G.thigh = capsule(0.082, THIGH + 0.06, hi ? 12 : 6, hi ? 4 : 2); G.thigh.translate(0, 0.04, 0);
+  G.shin = capsule(0.068, SHIN + 0.08, hi ? 12 : 6, hi ? 4 : 2); G.shin.translate(0, 0.06, 0);
+  const sole = new THREE.BoxGeometry(0.1, 0.025, 0.26); sole.translate(0, -0.06, 0.045);
+  const upper = new THREE.SphereGeometry(0.06, hi ? 12 : 7, hi ? 8 : 5, 0, Math.PI * 2, 0, Math.PI / 2); upper.scale(0.85, 0.85, 2.1); upper.translate(0, -0.05, 0.05);
+  G.shoe = merge([sole, upper]);
   const armband = new THREE.CylinderGeometry(0.062, 0.062, 0.08, 10, 1, true); armband.translate(0, -0.1, 0); G.armband = armband;
   const belt = new THREE.CylinderGeometry(0.19, 0.19, 0.05, 12); belt.scale(1, 1, 0.7); belt.translate(0, 0.02, 0); G.belt = belt;
   const tz = []; for (const k of [-1, 1]) for (const d of [-0.012, 0.012]) { const c = new THREE.CylinderGeometry(0.004, 0.004, 0.32, 3); c.translate(k * 0.17 + d, -0.32, 0.02); tz.push(c); }
@@ -58,20 +74,21 @@ export function makePartGeometries(hi = false) {
 let _fabric = null;
 export function partMaterials() {
   _fabric = _fabric || makeFabric(17);
-  const cloth = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, bumpMap: _fabric, bumpScale: 0.6 });
+  const cloth = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, bumpMap: _fabric, bumpScale: 0.6 });
   const skin = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+  const face = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, map: makeFace() });
   const felt = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.05 });
   const shirt = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.6 });
   const glasses = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.8, roughness: 0.3 });
   const band = new THREE.MeshStandardMaterial({ map: makeArmband(), roughness: 0.7 });
   const leather = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.1 });
-  return { cloth, skin, felt, shirt, glasses, band, leather };
+  return { cloth, skin, face, felt, shirt, glasses, band, leather };
 }
 
 // part list: name, geometry key, parent joint, material key, color key
 export const PARTS = [
   ['torso', 'torso', 'torso', 'cloth', 'jacket'], ['shirt', 'shirt', 'torso', 'shirt', null], ['belt', 'belt', 'torso', 'leather', 'belt'],
-  ['head', 'head', 'head', 'skin', 'skin'], ['hair', 'hair', 'head', 'cloth', 'hair'], ['beard', 'beard', 'head', 'cloth', 'hair'],
+  ['head', 'head', 'head', 'face', 'skin'], ['hair', 'hair', 'head', 'cloth', 'hair'], ['beard', 'beard', 'head', 'cloth', 'hair'],
   ['hatCrown', 'hatCrown', 'head', 'felt', 'hat'], ['hatBrim', 'hatBrim', 'head', 'felt', 'hat'], ['beret', 'beret', 'head', 'felt', 'beret'], ['glasses', 'glasses', 'head', 'glasses', null],
   ['uArmL', 'upperArm', 'shL', 'cloth', 'jacket'], ['uArmR', 'upperArm', 'shR', 'cloth', 'jacket'], ['armband', 'armband', 'shL', 'band', null],
   ['fArmL', 'forearm', 'elL', 'cloth', 'jacket'], ['fArmR', 'forearm', 'elR', 'cloth', 'jacket'],
@@ -79,7 +96,7 @@ export const PARTS = [
   ['thighL', 'thigh', 'hipL', 'cloth', 'trousers'], ['thighR', 'thigh', 'hipR', 'cloth', 'trousers'],
   ['shinL', 'shin', 'knL', 'cloth', 'trousers'], ['shinR', 'shin', 'knR', 'cloth', 'trousers'],
   ['shoeL', 'shoe', 'anL', 'leather', 'shoes'], ['shoeR', 'shoe', 'anR', 'leather', 'shoes'],
-  ['tzitzit', 'tzitzit', 'pelvis', 'shirt', null],
+  ['tzitzit', 'tzitzit', 'pelvis', 'shirt', null], ['kippa', 'kippa', 'head', 'felt', 'hat'], ['vest', 'vest', 'torso', 'cloth', 'vest'],
 ];
 
 // ---- outfits ----
@@ -88,13 +105,18 @@ export function outfit(kind, rnd = Math.random) {
   const skin = skinTones[Math.floor(rnd() * skinTones.length)];
   if (kind === 'police') {
     const o = 0x58603f + Math.floor(rnd() * 3) * 0x020201;
-    return { jacket: o, trousers: o - 0x040404, skin, hair: [0x2a1d14, 0x3b2a1e, 0x151210][Math.floor(rnd() * 3)], beret: 0x2a3550, shoes: 0x141414, belt: 0x1a1a1a, hat: 0, show: { beret: true, armband: true, belt: true, hair: true, beard: rnd() < 0.15, glasses: rnd() < 0.12 } };
+    return { jacket: o, trousers: o - 0x040404, skin, hair: [0x2a1d14, 0x3b2a1e, 0x151210][Math.floor(rnd() * 3)], beret: 0x2a3550, shoes: 0x141414, belt: 0x1a1a1a, hat: 0, vest: 0x3d4430, show: { beret: true, armband: true, belt: true, hair: true, beard: rnd() < 0.15, glasses: rnd() < 0.12, vest: rnd() < 0.55 } };
   }
-  const blacks = [0x111114, 0x16161a, 0x0e0e10, 0x1b1b20, 0x202026];
+  const blacks = [0x1c1c21, 0x202026, 0x18181c, 0x24242a, 0x2a2a31];
   const jacket = rnd() < 0.85 ? blacks[Math.floor(rnd() * blacks.length)] : [0x2b2e38, 0x30302c][Math.floor(rnd() * 2)];
+  const roll = rnd();
+  if (roll < 0.12) { // boy (kippa, no jacket colour variety)
+    return { jacket: [0x1d2230, 0x24242a, 0x111114][Math.floor(rnd() * 3)], trousers: 0x111114, skin, hair: [0x3b2a1e, 0x5a4030, 0x8a6a40][Math.floor(rnd() * 3)], hat: 0x101014, shoes: 0x151515, belt: 0x111114, beret: 0, boy: true,
+      show: { hat: false, kippa: true, beard: false, glasses: rnd() < 0.2, hair: true, tzitzit: rnd() < 0.8 } };
+  }
   const young = rnd() < 0.45;
   const hair = [0x2a1d14, 0x3b2a1e, 0x151210, 0x5a4030, 0x8a8a8a, 0xb8b8b8][Math.floor(rnd() * (young ? 4 : 6))];
-  return { jacket, trousers: 0x101012, skin, hair, hat: 0x0c0c0e + Math.floor(rnd() * 3) * 0x020202, shoes: 0x0a0a0a, belt: jacket, beret: 0,
+  return { jacket, trousers: 0x17171b, skin, hair, hat: 0x0c0c0e + Math.floor(rnd() * 3) * 0x020202, shoes: 0x0a0a0a, belt: jacket, beret: 0,
     show: { hat: true, beard: !young || rnd() < 0.3, glasses: rnd() < 0.35, hair: true, tzitzit: rnd() < 0.6 } };
 }
 
@@ -146,7 +168,7 @@ export function computePose(st, P) {
   return P;
 }
 
-const OPTIONAL = new Set(['beret', 'armband', 'glasses', 'beard', 'tzitzit', 'belt', 'hair']);
+const OPTIONAL = new Set(['beret', 'armband', 'glasses', 'beard', 'tzitzit', 'belt', 'hair', 'kippa', 'vest']);
 export function partVisible(name, show) {
   if (name === 'hatCrown' || name === 'hatBrim') return !!show.hat;
   if (OPTIONAL.has(name)) return !!show[name];
@@ -197,8 +219,8 @@ export class Crowd {
   constructor(scene, capacity, kind = 'civ', geos, mats) {
     this.capacity = capacity; this.kind = kind; this.agents = []; this.pose = makePose(); this.frame = 0;
     this.meshes = {};
-    const want = kind === 'police' ? ['torso', 'shirt', 'belt', 'head', 'hair', 'beard', 'beret', 'glasses', 'uArmL', 'uArmR', 'armband', 'fArmL', 'fArmR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'shoeL', 'shoeR']
-      : ['torso', 'shirt', 'head', 'hair', 'beard', 'hatCrown', 'hatBrim', 'glasses', 'uArmL', 'uArmR', 'fArmL', 'fArmR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'shoeL', 'shoeR', 'tzitzit'];
+    const want = kind === 'police' ? ['torso', 'shirt', 'belt', 'head', 'hair', 'beard', 'beret', 'glasses', 'uArmL', 'uArmR', 'armband', 'fArmL', 'fArmR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'shoeL', 'shoeR', 'vest']
+      : ['kippa', 'torso', 'shirt', 'head', 'hair', 'beard', 'hatCrown', 'hatBrim', 'glasses', 'uArmL', 'uArmR', 'fArmL', 'fArmR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'shoeL', 'shoeR', 'tzitzit'];
     this.parts = PARTS.filter(p => want.includes(p[0]));
     this.partIndex = {}; this.parts.forEach((p, i) => (this.partIndex[p[0]] = i));
     for (const [name, gk, , mk, ck] of this.parts) {

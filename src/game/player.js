@@ -4,7 +4,7 @@ import { Character, makePartGeometries, partMaterials, computePose } from '../ch
 import { clamp, damp, dampAngle } from '../engine/util.js';
 
 export const PLAYER_OUTFITS = {
-  default: { jacket: 0x0f0f12, trousers: 0x0d0d0f, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x0b0b0d, shoes: 0x080808, belt: 0x0f0f12, beret: 0, show: { hat: true, beard: true, glasses: true, hair: true, tzitzit: true } },
+  default: { jacket: 0x1d1d22, trousers: 0x18181c, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x0b0b0d, shoes: 0x080808, belt: 0x0f0f12, beret: 0, show: { hat: true, beard: true, glasses: true, hair: true, tzitzit: true } },
   disguise1: { jacket: 0x3a3a44, trousers: 0x1a1a20, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x3b2e22, shoes: 0x2a1a10, belt: 0x3a3a44, beret: 0, show: { hat: true, beard: true, glasses: false, hair: true, tzitzit: false } },
   disguise2: { jacket: 0x2b3a52, trousers: 0x22252c, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x1d1d1d, shoes: 0x111111, belt: 0x2b3a52, beret: 0, show: { hat: true, beard: true, glasses: true, hair: true, tzitzit: false } },
   disguise3: { jacket: 0x4a3b2c, trousers: 0x2a2622, skin: 0xe6c3a5, hair: 0x2a1d14, hat: 0x111111, shoes: 0x111111, belt: 0x4a3b2c, beret: 0, show: { hat: false, beard: true, glasses: false, hair: true, tzitzit: false } },
@@ -70,7 +70,7 @@ export class Player {
 
   update(dt, camYaw, active = true) {
     const inp = this.input; const city = this.city; const p = this.pos;
-    this.throwCD = Math.max(0, this.throwCD - dt); this.anim.throwT = Math.max(0, this.anim.throwT - dt * 2.5);
+    this.boost = Math.max(0, (this.boost || 0) - dt); this.throwCD = Math.max(0, this.throwCD - dt); this.anim.throwT = Math.max(0, this.anim.throwT - dt * 2.5);
     this.updateStones(dt);
     this.noise = 0;
     if (this.hidden) { this.speed = 0; this.anim.speed = damp(this.anim.speed, 0, 10, dt); this.finishAnim(dt); return; }
@@ -82,10 +82,10 @@ export class Player {
     const wantSprint = active && inp.down('sprint') && (ax.x || ax.y) && !this.exhausted;
     if (wantSprint && this.crouch) this.crouch = false;
     // stamina
-    if (wantSprint) { this.stamina -= dt * 0.16; if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; } }
-    else { this.stamina = Math.min(1, this.stamina + dt * (this.speed < 0.5 ? 0.16 : 0.1)); if (this.exhausted && this.stamina > 0.3) this.exhausted = false; }
+    if (wantSprint) { this.stamina -= dt * (this.boost > 0 ? 0.04 : 0.1); if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; } }
+    else { this.stamina = Math.min(1, this.stamina + dt * (this.speed < 0.5 ? 0.22 : 0.14)); if (this.exhausted && this.stamina > 0.3) this.exhausted = false; }
     this.sprinting = wantSprint;
-    const maxSp = this.crouch ? 1.7 : wantSprint ? 6.4 : 3.3;
+    const maxSp = (this.crouch ? 2.3 : wantSprint ? 8.4 : 4.4) * (this.boost > 0 ? 1.18 : 1);
     // desired velocity relative to camera
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw); const rx = -fz, rz = fx;
     let dx = fx * ax.y + rx * ax.x, dz = fz * ax.y + rz * ax.x; const l = Math.hypot(dx, dz); if (l > 1) { dx /= l; dz /= l; }
@@ -97,7 +97,7 @@ export class Player {
     // jump / mantle
     if (active && inp.hit('jump') && this.onGround) {
       const m = this.findMantle(); if (m) { this.mantle = m; return; }
-      this.vel.y = 5.4; this.onGround = false; this.crouch = false;
+      this.vel.y = 5.8; this.onGround = false; this.crouch = false;
     }
     this.vel.y -= 18 * dt;
     // integrate with collision
@@ -115,7 +115,7 @@ export class Player {
     // noise + footsteps
     if (this.onGround && hs > 0.3) {
       this.noise = Math.max(this.noise, this.crouch ? 1.2 : wantSprint ? 16 : 6);
-      this.stepAcc += hs * dt; const stride = this.crouch ? 0.6 : wantSprint ? 1.5 : 0.85;
+      this.stepAcc += hs * dt; const stride = this.crouch ? 0.65 : wantSprint ? 1.75 : 0.95;
       if (this.stepAcc > stride) { this.stepAcc = 0; this.events.step?.(this.surface(), wantSprint ? 1 : this.crouch ? 0.25 : 0.55); }
     }
     this.finishAnim(dt);

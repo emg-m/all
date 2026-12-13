@@ -11,7 +11,7 @@ export class People {
     this.crowd = new Crowd(scene, capacity, 'civ', geos, mats);
     this.agents = []; this.grid = new Map(); this._dir = { x: 0, z: 0 };
   }
-  add(a) { a.y = a.y ?? 0.15; a.yaw = a.yaw ?? 0; a.vx = 0; a.vz = 0; if (this.crowd.add(a) < 0) return null; this.agents.push(a); return a; }
+  add(a) { a.y = a.y ?? 0.15; a.yaw = a.yaw ?? 0; a.vx = 0; a.vz = 0; if (a.scale === undefined) a.scale = a.outfit?.boy ? 0.64 + Math.random() * 0.1 : 0.94 + Math.random() * 0.1; if (a.outfit?.boy && a.speed) a.speed *= 1.1; if (this.crowd.add(a) < 0) return null; this.agents.push(a); return a; }
   remove(a) { this.crowd.remove(a); const i = this.agents.indexOf(a); if (i >= 0) this.agents.splice(i, 1); }
 
   spawnPedestrians(n) {

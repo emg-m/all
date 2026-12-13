@@ -386,6 +386,34 @@ export function makeCarPaint(hex) {
 }
 
 // Fabric-ish noise for clothing (subtle)
+// face texture for the head sphere (white base, multiplied by skin colour). front of the sphere is at u=0.25
+export function makeFace() {
+  const W = 1024, H = 512; const c = canvas(W, H); const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  const cx = 256, ey = 232, ex = 34;
+  // soft shading: eye sockets, cheeks, lips
+  const blob = (x, y, rx, ry, col) => { const g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(rx, ry)); g.addColorStop(0, col); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.save(); ctx.translate(x, y); ctx.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry)); ctx.translate(-x, -y); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, Math.max(rx, ry), 0, Math.PI * 2); ctx.fill(); ctx.restore(); };
+  for (const k of [-1, 1]) { blob(cx + k * ex, ey - 2, 26, 16, 'rgba(150,105,90,0.35)'); blob(cx + k * 52, ey + 58, 30, 22, 'rgba(235,150,140,0.25)'); }
+  for (const k of [-1, 1]) {
+    const x = cx + k * ex;
+    // sclera
+    ctx.fillStyle = '#f6f3ee'; ctx.beginPath(); ctx.ellipse(x, ey, 12, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+    // iris + pupil
+    ctx.fillStyle = '#4a3222'; ctx.beginPath(); ctx.arc(x, ey + 0.5, 5.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0d0a08'; ctx.beginPath(); ctx.arc(x, ey + 0.5, 2.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(x - 1.6, ey - 1.4, 1.1, 0, Math.PI * 2); ctx.fill();
+    // upper lid line
+    ctx.strokeStyle = 'rgba(40,25,20,0.85)'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.ellipse(x, ey + 1, 12.5, 7, 0, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    // eyebrow
+    ctx.strokeStyle = 'rgba(45,30,22,0.95)'; ctx.lineWidth = 4.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x - k * 13, ey - 15); ctx.quadraticCurveTo(x, ey - 21, x + k * 14, ey - 16); ctx.stroke();
+  }
+  // nose shadow + mouth
+  blob(cx, ey + 46, 10, 8, 'rgba(140,95,80,0.35)');
+  ctx.strokeStyle = 'rgba(120,60,55,0.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx - 17, ey + 86); ctx.quadraticCurveTo(cx, ey + 92, cx + 17, ey + 86); ctx.stroke();
+  ctx.fillStyle = 'rgba(190,110,105,0.55)'; ctx.beginPath(); ctx.ellipse(cx, ey + 92, 13, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+  const t = toTex(c, { repeat: false }); return t;
+}
+
 export function makeFabric(seed) {
   const W = 128, H = 128; const N = makeNoise2D(seed); const c = canvas(W, H);
   pixels(c, (x, y, o) => { const v = 200 + (N.noise(x * 0.8, y * 0.8) - 0.5) * 60 + ((x + y) % 4 < 2 ? 10 : -10); o[0] = o[1] = o[2] = v; });
