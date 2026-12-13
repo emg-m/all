@@ -215,7 +215,7 @@ export class Police {
     // global chase status
     this.chasing = this.officers.some(o => o.state === 'chase');
     if (arrestNear) this.arrest = Math.min(1, this.arrest + dt / 0.85); else this.arrest = Math.max(0, this.arrest - dt * 1.5);
-    this.updateJeeps(dt, ctx);
+    this.updateJeeps(dt, ctx); this.ambient(dt, ctx);
     // render
     this.crowd.update(ctx.camPos, dt, 90, 200);
     for (const o of this.officers) {
@@ -307,13 +307,19 @@ export class Police {
       }
       case 'search': {
         o.searchT -= dt;
-        if (!o.target || this.moveTo(o, o.target.x, o.target.z, 2.6, dt, ctx)) {
+        if (!o.target || this.moveTo(o, o.target.x, o.target.z, o.rush ? 4.6 : 2.6, dt, ctx)) {
+          o.rush = false;
           const base = this.lastSeen || o.home; let tries = 0;
           do { o.target = { x: base.x + (this.rnd() - 0.5) * 36, z: base.z + (this.rnd() - 0.5) * 36 }; } while (!this.city.navFree(o.target.x, o.target.z) && ++tries < 10);
           o.lookT = 1.2;
         }
         if (o.lookT > 0) { o.yaw += dt * 1.8; o.speed = 0; }
         if (o.searchT <= 0) { o.state = 'return'; o.path = null; this.bark(o, 'lost'); }
+        break;
+      }
+      case 'board': { // walk back to the jeep and get in
+        const j = o.jeep; if (!j || this.jeeps.indexOf(j) < 0) { this.removeOfficer(o); return; }
+        if (this.moveTo(o, j.pos.x, j.pos.z, 2.2, dt, ctx) || Math.hypot(j.pos.x - o.x, j.pos.z - o.z) < j.wid / 2 + 1.2) { j.crew = (j.crew || 0) + 1; this.onDoor?.(j); this.removeOfficer(o); return; }
         break;
       }
       case 'return': {
@@ -327,21 +333,93 @@ export class Police {
     an.phone = damp(an.phone || 0, o.state === 'search' && o.lookT > 0 ? 1 : 0, 3, dt);
   }
 
+  // ---------- jeeps: patrol -> respond (lane routing, sirens) -> arrive (direct) -> deployed (crew dismounts) -> recall -> leave ----------
   updateJeeps(dt, ctx) {
-    const P = ctx.player.pos;
-    for (const j of this.jeeps) {
-      j.chase = (ctx.stars >= 2 && this.lastSeen) ? this.lastSeen : null; j.sirens = !!j.chase || j.pursuit;
+    const P = ctx.player.pos; const stars = ctx.stars; const inVeh = !!ctx.player.vehicle;
+    const tgt = this.lastSeen ? { x: this.lastSeen.x, z: this.lastSeen.z } : stars > 0 ? { x: P.x, z: P.z } : null;
+    for (const j of [...this.jeeps]) {
+      j.mode = j.mode || 'patrol';
       const dP = Math.hypot(j.pos.x - P.x, j.pos.z - P.z);
-      const wantPursuit = !!ctx.player.vehicle && ctx.stars >= 2 && dP < 140 && !j.surrounded;
-      if (wantPursuit && !j.pursuit) { j.pursuit = true; j.pts = []; }
-      else if (!wantPursuit && j.pursuit) { j.pursuit = false; if (dP < 30 && ctx.stars > 0) { j.halt = 7; j.stopFor = 1; } else this.traffic.rejoin(j); }
-      j.surroundedSlow = j.surrounded ? 0 : 1;
-      // stuck because of protesters?
       const n = this.people.near(j.pos.x, j.pos.z, 4.5, this._jn || (this._jn = []), a => a.kind === 'protester').length;
-      j.surrounded = n >= 6;
-      if (j.chase && j.crew > 0 && (j.stopFor || j.surrounded) && Math.hypot(j.pos.x - P.x, j.pos.z - P.z) < 30) { j.dismountT += dt; if (j.dismountT > 2.5 && !j.surrounded) { j.dismountT = 0; j.crew--; const o = this.spawnOfficer({ x: j.pos.x + Math.cos(j.yaw) * 2, z: j.pos.z - Math.sin(j.yaw) * 2, role: 'responder' }); if (o) { o.state = 'chase'; o.tempo = true; } } }
+      j.surrounded = n >= 6; j.surroundedSlow = j.surrounded ? 0 : 1;
+      if (stars === 0) {
+        if (j.mode === 'respond' || j.mode === 'arrive' || j.mode === 'pursuit') { j.mode = j.extra ? 'leave' : 'patrol'; j.pursuit = false; j.ptarget = null; j.chase = null; this.traffic.rejoin(j); }
+        if (j.mode === 'deployed') {
+          const out = this.officers.filter(o => o.jeep === j);
+          for (const o of out) if (o.state !== 'board') { o.state = 'board'; o.path = null; }
+          j.recallT = (j.recallT || 0) + dt;
+          if (!out.length || j.recallT > 40) { for (const o of out) this.removeOfficer(o); j.deployed = false; j.mode = j.extra ? 'leave' : 'patrol'; j.recallT = 0; this.traffic.rejoin(j); }
+        }
+        if (j.mode === 'leave' && dP > 90) { this.removeJeep(j); continue; }
+      } else if (inVeh && stars >= 2 && dP < 160 && !j.surrounded && j.mode !== 'deployed') {
+        if (j.mode !== 'pursuit') { j.mode = 'pursuit'; j.pursuit = true; j.ptarget = null; j.pts = []; }
+      } else if (j.mode === 'pursuit') { // player left his vehicle: stop next to him and deploy
+        j.mode = 'arrive'; j.pursuit = true;
+      } else if ((j.dispatched || (stars >= 1 && dP < 110 && j.mode === 'patrol')) && j.mode !== 'deployed' && j.mode !== 'arrive' && j.mode !== 'respond' && tgt) {
+        j.mode = 'respond'; j.chase = tgt; j.pts = []; this.traffic.rejoin(j); j.respondT = 0; j.bestD = undefined; this.onDispatch?.(j);
+      }
+      if (j.mode === 'respond' && tgt) {
+        j.chase = tgt; j.respondT += dt; const dT = Math.hypot(j.pos.x - tgt.x, j.pos.z - tgt.z);
+        if (j.bestD === undefined || dT < j.bestD - 2) { j.bestD = dT; j.noProg = 0; } else j.noProg = (j.noProg || 0) + dt;
+        const rp = this.roadPoint(tgt); const clear = Math.hypot(j.pos.x - rp.x, j.pos.z - rp.z) < 90 && this.nav.lineFree(j.pos.x, j.pos.z, rp.x, rp.z);
+        if (clear || dT < 14 || (j.noProg > 6 && dT < 50)) { j.mode = 'arrive'; j.pursuit = true; j.stuckT = 0; j.bestD = undefined; }
+      }
+      if (j.mode === 'arrive') {
+        const t0 = tgt || { x: P.x, z: P.z }; const t = this.roadPoint(t0); j.ptarget = { x: t.x, z: t.z, vx: 0, vz: 0 };
+        const dT = Math.hypot(j.pos.x - t.x, j.pos.z - t.z); j.stuckT = j.speed < 1.2 ? (j.stuckT || 0) + dt : 0;
+        if (!this.nav.lineFree(j.pos.x, j.pos.z, t.x, t.z) && dT > 25 && j.stuckT < 0.5) { j.mode = 'respond'; j.pursuit = false; j.chase = t; this.traffic.rejoin(j); j.respondT = 0; }
+        else if (dT < 7 || j.stuckT > 1.6) { j.mode = 'deployed'; j.pursuit = false; j.deployed = true; j.vel.set(0, 0); j.speed = 0; j.dropT = 0.3; j.recallT = 0; this.onDeploy?.(j); }
+      }
+      if (j.mode === 'deployed') {
+        if (stars > 0 && j.crew > 0 && !j.surrounded) { j.dropT -= dt; if (j.dropT <= 0) { j.dropT = 0.55; this.dropCrew(j, ctx); } }
+        // crew all out and the player got away: drive on to the new last-seen point with whoever is left
+        if (stars > 0 && j.crew > 0 && tgt && Math.hypot(j.pos.x - tgt.x, j.pos.z - tgt.z) > 70) { j.deployed = false; j.mode = 'respond'; j.chase = tgt; this.traffic.rejoin(j); j.respondT = 0; }
+      }
+      j.sirens = j.mode === 'respond' || j.mode === 'arrive' || j.mode === 'pursuit' || (j.mode === 'deployed' && stars > 0);
     }
     this.traffic.flash(ctx.time, this.jeeps.some(j => j.sirens));
+  }
+  // closest point on the road network to p (where a jeep can actually stop)
+  roadPoint(p) {
+    const nx = ROADS.reduce((b, x) => Math.abs(x - p.x) < Math.abs(b - p.x) ? x : b, ROADS[0]), nz = ROADS.reduce((b, z) => Math.abs(z - p.z) < Math.abs(b - p.z) ? z : b, ROADS[0]);
+    return Math.abs(nx - p.x) < Math.abs(nz - p.z) ? { x: nx + Math.sign(p.x - nx) * Math.min(RH - 1.5, Math.abs(p.x - nx)), z: p.z } : { x: p.x, z: nz + Math.sign(p.z - nz) * Math.min(RH - 1.5, Math.abs(p.z - nz)) };
+  }
+  dropCrew(j, ctx) {
+    j.crew--; const side = j.crew % 2 ? 1 : -1; const fx = Math.sin(j.yaw), fz = Math.cos(j.yaw);
+    let x = j.pos.x + fz * side * (j.wid / 2 + 0.6), z = j.pos.z - fx * side * (j.wid / 2 + 0.6);
+    if (!this.city.navFree(x, z)) { x = j.pos.x - fz * side * (j.wid / 2 + 0.6); z = j.pos.z + fx * side * (j.wid / 2 + 0.6); }
+    if (!this.city.navFree(x, z)) { x = j.pos.x - fx * (j.len / 2 + 0.7); z = j.pos.z - fz * (j.len / 2 + 0.7); }
+    const o = this.spawnOfficer({ x, z, role: 'responder' }); if (!o) return;
+    o.jeep = j; o.yaw = Math.atan2(x - j.pos.x, z - j.pos.z); this.onDoor?.(j);
+    const p = ctx.player.pos; const see = this.city.los(x, 1.6, z, p.x, p.y + 1.2, p.z) && Math.hypot(p.x - x, p.z - z) < 40;
+    if (see || this.chasing) { o.state = 'chase'; o.sus = 1; this.chasing = true; this.flowT = 0; }
+    else { o.state = 'search'; o.target = this.lastSeen ? { x: this.lastSeen.x, z: this.lastSeen.z } : { x: p.x, z: p.z }; o.searchT = 45; o.rush = true; }
+    this.bark(o, see ? 'chase' : 'search');
+  }
+  removeJeep(j) { this.scene.remove(j.mesh); const k = this.traffic.vehicles.indexOf(j); if (k >= 0) this.traffic.vehicles.splice(k, 1); const i = this.jeeps.indexOf(j); if (i >= 0) this.jeeps.splice(i, 1); for (const o of [...this.officers]) if (o.jeep === j) o.jeep = null; }
+  // send a jeep towards `near`: reuse the nearest idle patrol jeep, or bring one in from the edge of the area
+  dispatch(near, crew = 3) {
+    let best = null, bd = 260;
+    for (const j of this.jeeps) if (j.mode === 'patrol' || j.mode === 'leave' || !j.mode) { const d = Math.hypot(j.pos.x - near.x, j.pos.z - near.z); if (d < bd) { bd = d; best = j; } }
+    if (!best) { if (this.jeeps.filter(j => j.extra).length >= 7) return null; best = this.addJeep(true, near); best.extra = true; }
+    best.dispatched = true; best.crew = Math.max(best.crew || 0, crew); best.mode = 'patrol'; best.deployed = false; return best;
+  }
+  activeResponse(near) { return this.jeeps.filter(j => j.mode === 'respond' || j.mode === 'arrive' || j.mode === 'pursuit' || (j.mode === 'deployed' && Math.hypot(j.pos.x - near.x, j.pos.z - near.z) < 70)).length; }
+  // keep a few foot patrols around the player so the streets feel watched
+  ambient(dt, ctx) {
+    this.ambT = (this.ambT || 0) - dt; if (this.ambT > 0) return; this.ambT = 2.5;
+    const p = ctx.player.pos; let near = 0, amb = 0;
+    for (const o of [...this.officers]) {
+      const d = Math.hypot(o.x - p.x, o.z - p.z);
+      if (o.ambient) { amb++; if (d > 230 && o.state !== 'chase') { this.removeOfficer(o); amb--; continue; } }
+      if (o.role === 'patrol' && d < 120) near++;
+    }
+    const want = (ctx.night > 0.5 ? 3 : 5) + Math.min(3, ctx.stars);
+    if (near >= want || amb >= 16 || ctx.noAmbient) return;
+    const loops = this.city.patrolLoops.filter(L => { const d = Math.hypot(L[0].x - p.x, L[0].z - p.z); return d > 60 && d < 140; });
+    if (!loops.length) return; const L = loops[Math.floor(this.rnd() * loops.length)]; const k = Math.floor(this.rnd() * L.length); const q = L[k];
+    if (Math.hypot(q.x - p.x, q.z - p.z) < 55) return;
+    for (let i = 0; i < 2; i++) { const o = this.spawnOfficer({ x: q.x + i * 0.9, z: q.z + i * 0.6, role: 'patrol', loop: L }); if (o) { o.ambient = true; o.li = (k + 1) % L.length; } }
   }
 
   spawnResponders(n, near) {
@@ -349,12 +427,12 @@ export class Police {
     for (let k = 0; k < 40 && made < n; k++) {
       const a = r() * Math.PI * 2, d = 45 + r() * 35; const x = near.x + Math.cos(a) * d, z = near.z + Math.sin(a) * d;
       if (!this.city.navFree(x, z) || this.city.ground[this.city.cellIndex(x, z)] > 2) continue;
-      const o = this.spawnOfficer({ x, z, role: 'responder' }); if (o) { o.state = 'search'; o.target = { x: near.x, z: near.z }; o.searchT = 40; made++; }
+      const o = this.spawnOfficer({ x, z, role: 'responder' }); if (o) { o.state = 'search'; o.target = { x: near.x, z: near.z }; o.searchT = 40; o.rush = true; made++; }
     }
   }
   dismissResponders(p) {
-    for (const o of [...this.officers]) if (o.role === 'responder' && o.state !== 'chase' && Math.hypot(o.x - p.x, o.z - p.z) > 35) this.removeOfficer(o);
-    for (const j of [...this.jeeps]) if (j.extra && Math.hypot(j.pos.x - p.x, j.pos.z - p.z) > 60) { this.scene.remove(j.mesh); this.traffic.vehicles.splice(this.traffic.vehicles.indexOf(j), 1); this.jeeps.splice(this.jeeps.indexOf(j), 1); }
+    for (const o of [...this.officers]) if (o.role === 'responder' && !o.jeep && o.state !== 'chase' && Math.hypot(o.x - p.x, o.z - p.z) > 35) this.removeOfficer(o);
+    for (const j of [...this.jeeps]) if (j.extra && !j.deployed && Math.hypot(j.pos.x - p.x, j.pos.z - p.z) > 90) { this.scene.remove(j.mesh); this.traffic.vehicles.splice(this.traffic.vehicles.indexOf(j), 1); this.jeeps.splice(this.jeeps.indexOf(j), 1); }
   }
 
   // for the HUD minimap

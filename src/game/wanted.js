@@ -20,13 +20,12 @@ export class Wanted {
       if (!this.lost && this.unseen > loseAt) { this.lost = true; P.loseTrack(); }
       if (this.unseen > dropAt) { this.unseen = loseAt; this.reduce(1); }
     }
-    // escalation
-    const sp = this.spawned;
-    if (this.stars >= 2 && sp.responders < 4) { P.spawnResponders(4 - sp.responders, P.lastSeen || p); sp.responders = 4; }
-    if (this.stars >= 2 && sp.jeeps < 1) { const j = P.addJeep(true, p); j.extra = true; sp.jeeps = 1; }
-    if (this.stars >= 3 && sp.jeeps < 2) { const j = P.addJeep(true, p); j.extra = true; sp.jeeps = 2; }
+    // escalation: dispatch jeeps (they drive here and drop their crews) + officers on foot from nearby streets
+    const sp = this.spawned; const near = P.lastSeen || p; this.dispT = (this.dispT || 0) - dt;
+    const wantJeeps = [0, 1, 2, 3, 4, 5][this.stars];
+    if (this.dispT <= 0 && P.activeResponse(near) < wantJeeps) { if (P.dispatch(near, this.stars >= 3 ? 4 : 3)) this.dispT = this.stars >= 3 ? 5 : 8; else this.dispT = 4; }
+    const wantFoot = [0, 2, 4, 6, 8, 10][this.stars];
+    if (sp.responders < wantFoot) { P.spawnResponders(wantFoot - sp.responders, near); sp.responders = wantFoot; }
     if (this.stars >= 4 && sp.roadblocks < 2) { P.addRoadblock(p); P.addRoadblock(p); sp.roadblocks = 2; }
-    if (this.stars >= 4 && sp.responders < 8) { P.spawnResponders(8 - sp.responders, P.lastSeen || p); sp.responders = 8; }
-    if (this.stars >= 5 && sp.jeeps < 3) { const j = P.addJeep(true, p); j.extra = true; sp.jeeps = 3; P.spawnResponders(4, p); }
   }
 }

@@ -140,7 +140,7 @@ export class City {
     const M = this.M = {}; const L = this.lib;
     for (const s of ['stone', 'stoneDark', 'plaster', 'plaster2']) {
       const f = makeFacade(s, s.length * 31 + 7);
-      M['fac_' + s] = new THREE.MeshStandardMaterial({ map: f.map, normalMap: f.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), emissiveMap: f.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.88 });
+      M['fac_' + s] = new THREE.MeshStandardMaterial({ map: f.map, normalMap: f.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), emissiveMap: f.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0, roughness: 1, roughnessMap: f.roughnessMap, envMapIntensity: 1.6 });
     }
     const sh = makeShopfront(42);
     M.shop = new THREE.MeshStandardMaterial({ map: sh.map, normalMap: sh.normalMap, emissiveMap: sh.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.75 });

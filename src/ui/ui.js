@@ -7,7 +7,7 @@ const fmtTime = h => { const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 
 
 export const CONTROLS = [
   ['W A S D', 'תנועה'], ['עכבר', 'הזזת המצלמה'], ['Shift', 'ריצה (צורכת סיבולת)'], ['C', 'התכופפות (שקט ואיטי)'], ['Space', 'קפיצה / טיפוס על קיר נמוך'],
-  ['E', 'אינטראקציה / הסתתרות / דיבור / סולם'], ['G / לחיצת עכבר', 'זריקת אבן להסחת דעת'], ['Q', '"החוטפים הגיעו!" – הזעקת המון'], ['F', 'כניסה לרכב / יציאה ממנו'], ['ברכב: W/S · A/D', 'גז ובלם/רוורס · היגוי'], ['ברכב: Space', 'בלם יד (החלקה)'], ['H', 'צופר / פעמון'], ['V', 'החלפת מצלמה'],
+  ['E', 'אינטראקציה / הסתתרות / דיבור / סולם'], ['G / לחיצת עכבר', 'זריקת אבן להסחת דעת'], ['Q', '"החוטפים הגיעו!" – הזעקת המון'], ['F', 'כניסה לרכב / יציאה ממנו'], ['ברכב: W/S · A/D', 'גז ובלם/רוורס · היגוי'], ['ברכב: Space', 'בלם יד (החלקה)'], ['H', 'צופר / פעמון'], ['V', 'החלפת מצלמה'], ['T', 'טלפון: ניווט, מונית, הזעקה'],
   ['M', 'מפה מלאה'], ['Tab', 'משימות'], ['Esc', 'תפריט / השהיה'], ['גלגלת', 'קירוב / הרחקת מצלמה'], ['Enter', 'דילוג על דיאלוג'],
   ['שלט', 'סטיק שמאלי: תנועה · סטיק ימני: מבט · A קפיצה · B התכופפות · X פעולה · Y מצלמה · LB הזעקה · RB זריקה · L3 ריצה · RT/LT גז ובלם · D-pad למטה: רכב'],
 ];
@@ -30,10 +30,23 @@ export class UI {
       <div id="tip"></div>
       <div id="camname"></div>
       <div id="hidden-ind">מוסתר</div>
+      <div id="waypoint"><div class="wp-gem"></div><div class="wp-arrow">▲</div><div class="wp-dist"></div></div>
+      <div id="hints"></div>
+      <div id="dispatch-ind"><span class="dot"></span><span id="dispatch-text"></span></div>
     </div>`);
     root.appendChild(this.hud);
     this.bubbleLayer = $(`<div id="bubbles"></div>`); root.appendChild(this.bubbleLayer);
     this.phone = $(`<div id="phone" class="hidden"><div class="ph-top">📶 צבע שחור · עכשיו</div><div class="ph-body" id="ph-body"></div></div>`); root.appendChild(this.phone);
+    this.phoneMenu = $(`<div id="phonemenu" class="hidden"><div class="pm-notch"></div><div class="pm-clock" id="pm-clock"></div><div class="pm-title">הטלפון של יוסי</div><div id="pm-apps"></div><div class="pm-foot">1–6 לבחירה · T לסגירה</div></div>`); root.appendChild(this.phoneMenu);
+    this.howto = $(`<div id="howto" class="overlay hidden"><div class="panel howto-panel"><h2>איך משחקים</h2>
+      <div class="howto-grid">
+        <div class="hw"><div class="hi">🎯</div><b>המטרה</b><p>אתה יוסי, בחור ישיבה עם צו גיוס. תגיע ליעדים של המשימות בלי שהמשטרה הצבאית תתפוס אותך. היעד מסומן ביהלום צהוב על המסך, ובמפה הקטנה יש קו ניווט.</p></div>
+        <div class="hw"><div class="hi">👁</div><b>אל תתגלה</b><p>כל חייל רואה בקונוס (מוצג במפה). <b>?</b> מעל הראש = חשד. <b>!</b> = מרדף. ריצה, אורות ונהיגה פרועה מושכים תשומת לב. התכופף (C) והתערבב בהמון.</p></div>
+        <div class="hw"><div class="hi">⭐</div><b>כוכבים</b><p>כשמגלים אותך מקבלים כוכבים. כל כוכב מביא עוד ג'יפים שמגיעים בסירנה ומורידים חיילים, ואחר כך גם רחפן ומחסומים. כדי שהכוכבים ירדו, צריך להיעלם מהעין.</p></div>
+        <div class="hw"><div class="hi">🚪</div><b>להיעלם</b><p>לחץ E ליד כניסה לבניין, חדר מדרגות, פח או שיח. אצל חבר (במפה) אפשר להחליף בגדים, וזה מוריד כוכבים. בתוך המון קשה מאוד לראות אותך.</p></div>
+        <div class="hw"><div class="hi">🚗</div><b>רכבים</b><p>F ליד רכב = נכנסים ונוסעים. אם ברכב יש נהג, עדים יתקשרו למ"צ. ג'יפ צבאי = מיד שני כוכבים. W/S גז ובלם, A/D היגוי, רווח בלם יד, H צופר.</p></div>
+        <div class="hw"><div class="hi">📱</div><b>הטלפון (T)</b><p>ניווט לחבר או למסתור, מונית, הזעקת "צבע שחור" (Q) ורשימת המשימות. M = מפה גדולה, Tab = משימות.</p></div>
+      </div><div class="buttons"><button class="primary" id="howto-ok">הבנתי, יאללה!</button></div></div></div>`); root.appendChild(this.howto);
     this.dialogEl = $(`<div id="dialog" class="hidden"><div id="dlg-who"></div><div id="dlg-text"></div><div id="dlg-next">לחץ E או Enter להמשך ◂</div></div>`); root.appendChild(this.dialogEl);
     this.mapEl = $(`<div id="bigmap" class="overlay hidden"><div class="panel map-panel"><h2>מפת העיר</h2><canvas id="bigmap-canvas" width="900" height="900"></canvas><div class="legend"><span class="lg you">● אתה</span><span class="lg mp">● מ"צ</span><span class="lg obj">◆ יעד</span><span class="lg fr">● חבר להחלפת בגדים</span><span class="lg hide">▪ מסתור</span></div><div class="hint">M לסגירה</div></div></div>`); root.appendChild(this.mapEl);
     this.missionsEl = $(`<div id="missions" class="overlay hidden"><div class="panel"><h2>משימות</h2><div id="ms-main"></div><h3>משימות צד</h3><div id="ms-side"></div><div class="hint">Tab לסגירה</div></div></div>`); root.appendChild(this.missionsEl);
@@ -52,6 +65,24 @@ export class UI {
     this.lastStars = -1;
   }
 
+  // ---------- how to play / phone / waypoint ----------
+  showHowTo(done) { this.howto.classList.remove('hidden'); this.el('howto-ok').onclick = () => { this.handlers.click?.(); this.howto.classList.add('hidden'); done?.(); }; }
+  get howtoOpen() { return !this.howto.classList.contains('hidden'); }
+  showPhone(v, apps = [], clock = '') {
+    this.phoneMenu.classList.toggle('hidden', !v); if (!v) return;
+    this.el('pm-clock').textContent = clock;
+    const box = this.el('pm-apps'); box.innerHTML = '';
+    apps.forEach((a, i) => { const e = $(`<button class="pm-app${a.disabled ? ' off' : ''}"><span class="pm-ic">${a.icon}</span><span class="pm-n">${i + 1}</span><span class="pm-l">${a.label}</span><span class="pm-s">${a.sub || ''}</span></button>`); e.onclick = () => { if (!a.disabled) { this.handlers.click?.(); a.fn(); } }; box.appendChild(e); });
+  }
+  get phoneOpen() { return !this.phoneMenu.classList.contains('hidden'); }
+  updateWaypoint(w) {
+    const e = this.el('waypoint'); if (!w) { e.classList.remove('show'); return; }
+    e.classList.add('show'); e.classList.toggle('edge', !w.on); e.style.left = w.x + 'px'; e.style.top = w.y + 'px'; e.style.setProperty('--c', w.color || '#ffd36a');
+    e.querySelector('.wp-arrow').style.transform = `rotate(${w.ang}rad)`; e.querySelector('.wp-dist').textContent = w.dist < 1000 ? `${Math.round(w.dist)} מ'` : `${(w.dist / 1000).toFixed(1)} ק"מ`;
+  }
+  setHints(html) { if (html !== this._hints) { this._hints = html; this.el('hints').innerHTML = html; } }
+  setDispatch(t) { const e = this.el('dispatch-ind'); e.classList.toggle('show', !!t); if (t) this.el('dispatch-text').textContent = t; }
+
   // ---------- screens ----------
   showHUD(v) { this.hud.classList.toggle('hidden', !v); }
   showMenu(v, { hasSave = false, inGame = false } = {}) {
@@ -62,6 +93,7 @@ export class UI {
     if (hasSave && !inGame) add('המשך', () => this.handlers.continue(), 'primary');
     add('משחק חדש', () => this.handlers.newGame(), hasSave || inGame ? '' : 'primary');
     add('הגדרות', () => this.showSettings());
+    add('איך משחקים', () => this.handlers.howto());
     add('מקשים', () => this.showControls());
     add('קרדיטים', () => this.showCreditsPanel());
     if (inGame) add('יציאה לתפריט הראשי', () => this.handlers.quit());
@@ -203,7 +235,11 @@ export class UI {
       ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, rr, ang - 0.61, ang + 0.61); ctx.closePath(); ctx.fill();
       ctx.fillStyle = `rgb(${col})`; ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
     }
-    for (const j of s.jeeps) { const [x, y] = tr(j.x, j.z); ctx.fillStyle = '#9fb36a'; ctx.fillRect(x - 3.5, y - 3.5, 7, 7); ctx.strokeStyle = '#111'; ctx.strokeRect(x - 3.5, y - 3.5, 7, 7); }
+    // GPS route
+    if (s.route && s.route.length > 1) { ctx.lineCap = 'round'; ctx.lineJoin = 'round'; for (const [w, c] of [[7, 'rgba(0,0,0,0.55)'], [4, s.routeColor || '#ffd36a']]) { ctx.lineWidth = w; ctx.strokeStyle = c; ctx.beginPath(); s.route.forEach((p, i) => { const [x, y] = tr(p.x, p.z); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke(); } }
+    const blink = Math.sin(performance.now() / 90) > 0;
+    for (const j of s.jeeps) { let [x, y] = tr(j.x, j.z); const dx = x - R, dy = y - R, d = Math.hypot(dx, dy); if (d > R - 8) { if (!j.sirens) continue; x = R + dx / d * (R - 8); y = R + dy / d * (R - 8); }
+      ctx.save(); ctx.translate(x, y); ctx.rotate(-j.yaw + s.camYaw); ctx.fillStyle = j.sirens ? (blink ? '#ff3b30' : '#3a6bff') : '#9fb36a'; ctx.fillRect(-3.5, -5.5, 7, 11); ctx.strokeStyle = '#111'; ctx.lineWidth = 1.2; ctx.strokeRect(-3.5, -5.5, 7, 11); ctx.restore(); }
     // markers
     for (const m of s.markers) {
       let [x, y] = tr(m.x, m.z); const dx = x - R, dy = y - R; const d = Math.hypot(dx, dy); let edge = false;

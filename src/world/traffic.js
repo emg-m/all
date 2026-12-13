@@ -273,7 +273,7 @@ export class Traffic {
     const { player, isBlockedAt, night } = ctx; const pv = player?.vehicle || null;
     for (const v of this.vehicles) {
       if (v === pv) continue;
-      if (v.parked || v.scripted || v.abandoned) { v.mesh.position.copy(v.pos); v.mesh.rotation.y = v.yaw; this.placeRider(v); continue; }
+      if (v.parked || v.scripted || v.abandoned || v.deployed) { v.mesh.position.copy(v.pos); v.mesh.rotation.y = v.yaw; this.placeRider(v); continue; }
       if (v.pursuit) { this.updatePursuit(v, dt, ctx); this.placeRider(v); continue; }
       if (v.halt > 0) { v.halt -= dt; v.speed = 0; v.vel.set(0, 0); v.stopFor = 1; v.mesh.position.copy(v.pos); v.mesh.rotation.y = v.yaw; if (v.halt <= 0) this.rejoin(v); continue; }
       if (v.pts.length < 6) this.planSegment(v);
@@ -303,13 +303,13 @@ export class Traffic {
 
   // jeeps chasing the player's vehicle directly (off the lane graph)
   updatePursuit(v, dt, ctx) {
-    const t = ctx.pursuitTarget; if (!t) { v.pursuit = false; this.rejoin(v); return; }
+    const t = v.ptarget || ctx.pursuitTarget; if (!t) { v.pursuit = false; this.rejoin(v); return; }
     const dx = t.x - v.pos.x, dz = t.z - v.pos.z; const d = Math.hypot(dx, dz);
     // aim slightly ahead of the target
     const lead = Math.min(1.2, d / 25); const ax = t.x + (t.vx || 0) * lead - v.pos.x, az = t.z + (t.vz || 0) * lead - v.pos.z;
     const want = Math.atan2(ax, az); const diff = Math.atan2(Math.sin(want - v.yaw), Math.cos(want - v.yaw));
     const blocked = isFinite(v.surroundedSlow) ? v.surroundedSlow : 1;
-    const targetSpeed = (d < 5 ? Math.max(0, d - 2.5) * 2 : v.T.max * 0.86) * (Math.abs(diff) > 1.2 ? 0.45 : 1) * blocked;
+    const targetSpeed = (d < 5 ? Math.max(0, d - 2.5) * 2 : v.ptarget ? Math.min(v.T.max * 0.6, 3 + d * 0.5) : v.T.max * 0.86) * (Math.abs(diff) > 1.2 ? 0.45 : 1) * blocked;
     const fs = v.vel.x * Math.sin(v.yaw) + v.vel.y * Math.cos(v.yaw);
     const ns = damp(fs, targetSpeed, fs < targetSpeed ? 0.9 : 2.5, dt);
     v.yaw += clamp(diff, -1, 1) * Math.min(2.6, 0.5 + Math.abs(ns) * 0.22) * dt;

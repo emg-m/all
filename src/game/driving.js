@@ -18,7 +18,7 @@ export class Driving {
       const side = -1; const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); const lx = -fz * side, lz = fx * side;
       if (v.rider) { const r = v.rider; v.rider = null; r.kind = 'npc'; r.home = { x: r.x + lx * 1.5, z: r.z + lz * 1.5 }; r.anim.ride = 0; r.talkT = 0; g.ui.bubble(r, COMPLAIN[Math.floor(Math.random() * COMPLAIN.length)], 'civ', 2600); r.leaveT = 20; g.people.temp.push(r); }
       else if (!v.police) { const x = v.pos.x + lx * (v.wid / 2 + 0.8), z = v.pos.z + lz * (v.wid / 2 + 0.8); const a = g.people.addNPC(x, z, v.yaw + Math.PI / 2); if (a) { a.home = { x: x + lx * 3, z: z + lz * 3 }; g.ui.bubble(a, COMPLAIN[Math.floor(Math.random() * COMPLAIN.length)], 'civ', 2600); a.leaveT = 20; g.people.temp.push(a); A.voice(3, 1, 7, 0.8); } }
-      g.suspiciousAct(4);
+      g.suspiciousAct(4); g.reportCrime(v.pos.x, v.pos.z, 'carjack', 1); v.stolen = true;
     }
     if (v.police) { const j = g.police.jeeps.indexOf(v); if (j >= 0) g.police.jeeps.splice(j, 1); v.police = false; v.sirens = false; if (g.wanted.stars < 2) g.wanted.set(2); g.ui.toast(JEEP_LINES[Math.floor(Math.random() * JEEP_LINES.length)], 'warn'); g.stolenJeep = v; }
     v.parked = false; v.abandoned = false; v.hasDriver = false; v.scripted = false; v.pursuit = false; v.pts = []; v.vel.set(Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed);
@@ -69,11 +69,13 @@ export class Driving {
     this.lastImpactT -= dt;
     if (imp > 3.5 && this.lastImpactT <= 0) {
       this.lastImpactT = 0.35; A.crash(imp, 0); g.rig.shake = Math.min(2, imp * 0.12); g.police.noise(v.pos.x, v.pos.z, 10 + imp * 2, 'crash'); v.damage += imp / 10;
-      if (other?.police) { if (g.wanted.stars < 2) g.wanted.set(2); }
+      if (other?.police) { if (g.wanted.stars < 2) g.wanted.set(2); g.police.lastSeen = { x: v.pos.x, z: v.pos.z, t: g.state.time }; }
+      else if (imp > 7 && other && !other.parked) g.reportCrime(v.pos.x, v.pos.z, 'crash', 1);
       if (other && !other.parked && !other.police && !other.pursuit) { other.honkT = 0; other.blockedT = 2; A.horn(4, other.type); }
     }
     // people and officers jump aside; the vehicle brakes hard if someone is right in front
     const dodged = g.people.dodgeVehicle(v) + g.police.dodgeVehicle(v);
+    if (dodged >= 2 && sp > 9) { this.scareT = (this.scareT || 0) + dt; if (this.scareT > 0.6) { this.scareT = -8; g.reportCrime(v.pos.x, v.pos.z, 'reckless', 1); } }
     if (dodged >= 2 && sp > 3) { const nf = damp(fs, 0, 3.5, dt); v.vel.set(nfx * nf + nfz * lat, nfz * nf - nfx * lat); }
     // ground height (curbs)
     v.pos.y = damp(v.pos.y, g.city.baseGround(v.pos.x, v.pos.z), 12, dt);

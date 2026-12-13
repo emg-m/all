@@ -43,6 +43,23 @@ export class Environment {
     s.radius = q.shadow >= 2048 ? 3 : 1; s.blurSamples = 8;
   }
 
+  // image-based lighting: re-bake a PMREM environment from a copy of the sky whenever the sun has moved
+  initIBL(renderer) {
+    this.pmrem = new THREE.PMREMGenerator(renderer); this.envScene = new THREE.Scene();
+    this.envSky = new Sky(); this.envSky.scale.setScalar(100); this.envScene.add(this.envSky);
+    // a hint of city: warm ground and a darker horizon band so reflections are not pure sky
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(90, 24), new THREE.MeshBasicMaterial({ color: 0x6b6152 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -6; this.envScene.add(ground); this.envGround = ground;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(80, 80, 22, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0xc9bca2, side: THREE.BackSide })); band.position.y = 4; this.envScene.add(band); this.envBand = band;
+    this.lastBake = -99; this.envRT = null;
+  }
+  bakeIBL() {
+    if (!this.pmrem) return; const u = this.envSky.material.uniforms, s = this.sky.material.uniforms;
+    for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) u[k].value = s[k].value; u.sunPosition.value.copy(this.sunDir);
+    const n = this.night; this.envGround.material.color.setRGB(lerp(0.42, 0.03, n), lerp(0.38, 0.03, n), lerp(0.32, 0.05, n));
+    this.envBand.material.color.setRGB(lerp(0.78, 0.05, n), lerp(0.73, 0.06, n), lerp(0.64, 0.1, n)); this.envSky.visible = n < 0.97;
+    const rt = this.pmrem.fromScene(this.envScene, 0.02); if (this.envRT) this.envRT.dispose(); this.envRT = rt; this.scene.environment = rt.texture;
+  }
+
   // hours: 0..24
   update(hours, focus, dt) {
     this.time = hours;
@@ -74,7 +91,8 @@ export class Environment {
     const moonColor = new THREE.Color(0x8fa6d8);
     if (this.night > 0.5) { this.sun.color.copy(moonColor); this.sun.intensity = 0.32 * smoothstep(0.5, 1, this.night); }
     else { this.sun.color.copy(sunColor); this.sun.intensity = 3.1 * sunUp; }
-    this.hemi.intensity = lerp(1.05, 0.2, this.night);
+    this.hemi.intensity = this.pmrem ? lerp(0.8, 0.18, this.night) : lerp(1.05, 0.2, this.night);
+    if (this.pmrem) { this.scene.environmentIntensity = lerp(0.32, 0.12, this.night); if (Math.abs(hours - this.lastBake) > 0.2) { this.lastBake = hours; this.bakeIBL(); } }
     this.hemi.color.setRGB(lerp(0.74, 0.25, this.night), lerp(0.83, 0.33, this.night), lerp(1.0, 0.55, this.night));
     this.hemi.groundColor.setRGB(lerp(0.5, 0.06, this.night), lerp(0.47, 0.06, this.night), lerp(0.42, 0.09, this.night));
 

@@ -34,7 +34,7 @@ export class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.15, 400);
     const pv = new THREE.Vector3(); this.camera.userData.project = (x, y, z) => pv.set(x, y, z).project(this.camera);
-    this.env = new Environment(this.scene);
+    this.env = new Environment(this.scene); this.env.initIBL(this.R.renderer);
     progress(0.1, 'מציירים אבן ירושלמית וטיח…'); await tick();
     this.city = new City(this.scene, (f) => progress(f, 'בונים את השכונה…')); this.city.build();
     progress(0.72, 'מסמנים רחובות וסמטאות…'); await tick();
@@ -109,7 +109,8 @@ export class Game {
     const ui = this.ui;
     ui.handlers = {
       click: () => this.audio.ui('click'),
-      newGame: () => { localStorage.removeItem(SAVE_KEY); this.state.mainIndex = 0; this.state.rep = 0; this.state.sideDone = {}; this.state.protestUnlocked = false; this.protest.reputation = 0; this.player.setOutfit('default'); this.enterPlay(); this.startMain(0); },
+      newGame: () => { localStorage.removeItem(SAVE_KEY); this.state.mainIndex = 0; this.state.rep = 0; this.state.sideDone = {}; this.state.protestUnlocked = false; this.protest.reputation = 0; this.player.setOutfit('default'); this.enterPlay(); this.input.exitLock(); this.ui.showHowTo(() => { this.input.requestLock(); this.startMain(0); }); },
+      howto: () => this.ui.showHowTo(),
       continue: () => { this.load(); this.enterPlay(); if (this._loadJailed) this.jail.imprison(); else if (this.state.mainIndex < MAIN.length) this.startMain(this.state.mainIndex); else this.freeRoamAt(); },
       resume: () => this.enterPlay(),
       quit: () => { this.save(); this.cleanupMission(); this.state.mode = 'menu'; this.ui.showHUD(false); this.ui.showMenu(true, { hasSave: true }); this.input.exitLock(); },
@@ -130,13 +131,16 @@ export class Game {
       if (!A.speak(text, { dist: d, pitch: 0.8, rate: 1.15 })) A.voice(d, 0.85, 4 + Math.floor(Math.random() * 4), type === 'chase' ? 1 : 0.7);
       if (type === 'chase' || type === 'lost') A.radio(); if (type === 'chase') A.whistle(d); if (type === 'suspicious') A.ui('suspicious'); };
     this.police.onChaseStart = () => { A.ui('alert'); A.radio(); };
+    this.police.onDispatch = j => { if (this.state.mode !== 'play') return; const d = Math.round(Math.hypot(j.pos.x - P.pos.x, j.pos.z - P.pos.z)); if (!this._dispToastT || this.state.time - this._dispToastT > 6) { this._dispToastT = this.state.time; this.ui.toast(`📻 מוקד מ"צ: ניידת יוצאת אליך · ${d} מ'`, 'warn'); A.radio(); } };
+    this.police.onDeploy = j => { const d = j.pos.distanceTo(this.camera.position); A.screech?.(d); if (d < 60) this.ui.toast('🚨 ג\'יפ של מ"צ עצר לידך – חיילים יורדים!', 'warn'); };
+    this.police.onDoor = j => { const d = j.pos.distanceTo(this.camera.position); if (d < 50) A.door('car', d); };
     this.protest.onBubble = (a, text) => this.ui.bubble(a, text, 'chant', 2400);
     this.protest.onPhone = (n) => { A.ui('phone'); this.ui.phoneMsg([['יוסי', 'החוטפים הגיעו! 📍 שלחתי מיקום', true], ['צבע שחור', `⚫ צבע שחור! החוטפים הגיעו! כולם לצאת לרחוב`], ['קבוצת השכונה', `יוצאים! ~${n} חברים בדרך 🏃`]]); this.player.anim.phone = 1; setTimeout(() => (this.player.anim.phone = 0), 2500); };
     this.protest.onStart = () => this.ui.toast('ההמון מגיע מכל הכיוונים!');
     this.protest.onEnd = () => this.ui.toast('ההמון התפזר.');
     this.wanted.onChange = (s, old) => { if (s > old) { A.ui('star'); A.radio(); } if (s === 0 && old > 0) { this.ui.toast('המעקב נותק. אתה חופשי.'); A.ui('objective'); } };
     this.R.renderer.domElement.addEventListener('click', () => { if (this.state.mode === 'play') this.input.requestLock(); this.audio.start(); });
-    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.state.mode === 'play' && !this.ui.missionsOpen && !this.ui.inDialog && !this._noPauseOnUnlock) this.pause(); });
+    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.state.mode === 'play' && !this.ui.missionsOpen && !this.ui.inDialog && !this.ui.howtoOpen && !this.ui.phoneOpen && !this._noPauseOnUnlock) this.pause(); });
     addEventListener('keydown', e => { if (['Enter', 'NumpadEnter'].includes(e.code) || e.code === 'KeyE') { if (this.ui.inDialog) { this.ui.advanceDialog(); this.input.pressed.delete(e.code); } } });
     this.ui.dialogEl.addEventListener('click', () => this.ui.advanceDialog());
     addEventListener('pointerdown', () => this.audio.start(), { once: true });
@@ -222,6 +226,97 @@ export class Game {
   endSide(success) {
     const s = this.side; if (!s) return; s.def.exit?.(this, s.state); this.side = null;
     if (success && !s.state.failed) { this.state.sideDone[s.def.id] = true; this.state.rep += s.def.rep; this.protest.reputation = this.state.rep; this.ui.banner('משימת צד הושלמה', s.def.title, 2500); this.audio.ui('complete'); this.save(); }
+  }
+
+  // ---------- phone, navigation & on-screen guidance ----------
+  phoneApps() {
+    const P = this.player.pos; const L = this.city.landmarks;
+    const friends = ['friend1', 'friend2', 'friend3'].map(k => L[k]).filter(Boolean).map(f => ({ x: f.door.x, z: f.door.z, d: Math.hypot(f.door.x - P.x, f.door.z - P.z) })).sort((a, b) => a.d - b.d);
+    const hide = this.city.hideSpots.filter(h => h.full).map(h => ({ x: h.x, z: h.z, d: Math.hypot(h.x - P.x, h.z - P.z), label: h.label })).sort((a, b) => a.d - b.d)[0];
+    const close = () => this.togglePhone(false);
+    return [
+      { icon: '🧭', label: 'ניווט לחבר הקרוב', sub: friends[0] ? `החלפת בגדים · ${Math.round(friends[0].d)} מ'` : '', fn: () => { this.navTarget = { ...friends[0], label: 'חבר' }; this.ui.toast('הניווט הופעל: לחבר הקרוב'); close(); } },
+      { icon: '🚪', label: 'ניווט למסתור הקרוב', sub: hide ? `${hide.label} · ${Math.round(hide.d)} מ'` : '', fn: () => { this.navTarget = { ...hide, label: 'מסתור' }; this.ui.toast('הניווט הופעל: למסתור הקרוב'); close(); } },
+      { icon: '🚕', label: 'להזמין מונית', sub: this.taxiCD > 0 ? `זמינה בעוד ${Math.ceil(this.taxiCD)} שנ'` : 'מונית ריקה תחכה לך ליד המדרכה', disabled: this.taxiCD > 0 || this.driving.active, fn: () => this.callTaxi() },
+      { icon: '📢', label: '"צבע שחור" – הזעקה', sub: this.state.protestUnlocked ? 'כל השכונה מגיעה (Q)' : 'נפתח אחרי משימה 2', disabled: !this.state.protestUnlocked, fn: () => { close(); this.tryProtest(); } },
+      { icon: '📋', label: 'משימות', sub: this.objectiveText().slice(0, 40), fn: () => { close(); this._noPauseOnUnlock = true; this.input.exitLock(); setTimeout(() => (this._noPauseOnUnlock = false), 300); this.ui.toggleMissions(true, this.missionsState()); } },
+      this.navTarget ? { icon: '✖', label: 'ביטול ניווט', sub: '', fn: () => { this.navTarget = null; close(); } } : { icon: '🏠', label: 'ניווט הביתה', sub: '', fn: () => { const h = L.home.door || L.home; this.navTarget = { x: h.x, z: h.z, label: 'הבית' }; close(); } },
+    ];
+  }
+  togglePhone(v = !this.ui.phoneOpen) {
+    if (v) { this._apps = this.phoneApps(); const h = this.state.hours; this.ui.showPhone(true, this._apps, `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`); this.audio.ui('click'); this.player.anim.phone = 1; }
+    else { this.ui.showPhone(false); this.player.anim.phone = 0; }
+  }
+  callTaxi() {
+    const P = this.player.pos; const c = this.curbNear(P.x + 6, P.z + 6); const v = this.traffic.spawn('taxi', { parked: true, ...c }); v.curb = true; this.taxiCD = 60;
+    this.navTarget = { x: v.pos.x, z: v.pos.z, label: 'מונית', vehicle: v }; this.ui.toast('🚕 המונית מחכה לך. גש אליה ולחץ F'); this.togglePhone(false); this.audio.horn(Math.hypot(c.x - P.x, c.z - P.z), 'taxi');
+  }
+  // GPS route along the road grid: player -> nearest road -> corner -> target road -> target
+  gpsRoute(from, to) {
+    const rp = p => this.police.roadPoint(p);
+    const a = rp(from), b = rp(to);
+    const onX = q => ROADS.some(x => Math.abs(q.x - x) < RH + 0.5); // on a north-south road
+    const corner = onX(a) ? { x: a.x, z: onX(b) ? (Math.abs(a.x - b.x) < 1 ? b.z : ROADS.reduce((m, z) => Math.abs(z - (a.z + b.z) / 2) < Math.abs(m - (a.z + b.z) / 2) ? z : m, ROADS[0])) : b.z } : { x: onX(b) ? b.x : ROADS.reduce((m, x) => Math.abs(x - (a.x + b.x) / 2) < Math.abs(m - (a.x + b.x) / 2) ? x : m, ROADS[0]), z: a.z };
+    const pts = [from, a, corner];
+    if (onX(a) && onX(b) && Math.abs(a.x - b.x) > 1) pts.push({ x: b.x, z: corner.z });
+    if (!onX(a) && !onX(b) && Math.abs(a.z - b.z) > 1) pts.push({ x: corner.x, z: b.z });
+    pts.push(b, to); return pts;
+  }
+  guidanceTarget() {
+    const m = this.markers(); if (this.navTarget) { const t = this.navTarget; if (t.vehicle) { t.x = t.vehicle.pos.x; t.z = t.vehicle.pos.z; if (this.driving.v === t.vehicle) { this.navTarget = null; return m[0] || null; } } return { x: t.x, z: t.z, color: '#7aff9a' }; }
+    if (!m.length) return null; const P = this.player.pos; return m.reduce((b, q) => (Math.hypot(q.x - P.x, q.z - P.z) < Math.hypot(b.x - P.x, b.z - P.z) ? q : b), m[0]);
+  }
+  updateGuidance(dt) {
+    const P = this.player.pos; this.taxiCD = Math.max(0, (this.taxiCD || 0) - dt);
+    if (this.navTarget && !this.navTarget.vehicle && Math.hypot(this.navTarget.x - P.x, this.navTarget.z - P.z) < 4) { this.ui.toast('הגעת ליעד'); this.navTarget = null; }
+    const t = this.guidanceTarget();
+    this.routeT = (this.routeT || 0) - dt; if (this.routeT <= 0) { this.routeT = 0.4; this.route = t && Math.hypot(t.x - P.x, t.z - P.z) > 25 ? this.gpsRoute({ x: P.x, z: P.z }, t) : null; this.routeColor = t?.color; }
+    // on-screen waypoint
+    if (t && this.state.mode === 'play' && !this.ui.inDialog) {
+      const v = this._wp || (this._wp = new THREE.Vector3()); v.set(t.x, this.city.baseGround(t.x, t.z) + 2.4, t.z).project(this.camera);
+      const W = innerWidth, H = innerHeight; let x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H; const behind = v.z > 1; if (behind) { x = W - x; y = H - y; }
+      const m = 46; const on = !behind && x > m && x < W - m && y > m && y < H - m;
+      let ang = 0; if (!on) { const cx = W / 2, cy = H / 2; let dx = x - cx, dy = y - cy; if (behind && Math.abs(dy) < 1) dy = 1; const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (H / 2 - m) / Math.abs(dy || 1e-3)); x = cx + dx * k; y = cy + dy * k; ang = Math.atan2(dx, -dy); }
+      this.ui.updateWaypoint({ x, y, on, ang, dist: Math.hypot(t.x - P.x, t.z - P.z), color: t.color });
+    } else this.ui.updateWaypoint(null);
+    // context hints
+    const k = (key, t2) => `<span><b>${key}</b>${t2}</span>`; let h;
+    if (this.driving.active) h = k('F', 'לרדת') + k('רווח', 'בלם יד') + k('H', 'צופר') + k('V', 'מצלמה') + k('T', 'טלפון');
+    else if (this.wanted.stars > 0) h = k('Shift', 'ריצה') + k('E', 'להסתתר בכניסה/פח') + (this.state.protestUnlocked ? k('Q', 'הזעקה') : '') + k('F', 'לקחת רכב') + k('T', 'ניווט למסתור');
+    else h = k('T', 'טלפון') + k('M', 'מפה') + k('Tab', 'משימות') + k('C', 'התכופפות') + k('F', 'רכב') + k('G', 'אבן להסחה');
+    this.ui.setHints(h);
+    // incoming jeeps
+    let eta = null; for (const j of this.police.jeeps) if (j.mode === 'respond' || j.mode === 'arrive') { const d = Math.hypot(j.pos.x - P.x, j.pos.z - P.z); if (eta === null || d < eta) eta = d; }
+    const deployedNear = this.police.jeeps.some(j => j.mode === 'deployed' && Math.hypot(j.pos.x - P.x, j.pos.z - P.z) < 60 && this.wanted.stars > 0);
+    this.ui.setDispatch(eta !== null ? `ניידת מ"צ בדרך אליך · ${Math.round(eta)} מ'` : deployedNear ? 'חיילים ירדו מהג\'יפ ומחפשים אותך' : null);
+  }
+
+  // ---------- crimes & witnesses ----------
+  // a civilian who saw something phones the MP; an officer who saw it reacts at once
+  reportCrime(x, z, kind, severity = 1) {
+    const P = this.player;
+    for (const o of this.police.officers) { if (Math.hypot(o.x - x, o.z - z) < 35 && this.city.los(o.x, 1.6, o.z, x, 1.2, z)) { this.police.lastSeen = { x: P.pos.x, z: P.pos.z, t: this.state.time }; this.police.startChase(o); if (this.wanted.stars < severity) this.wanted.set(severity); return; } }
+    if (this.calls.some(c => c.state === 'calling')) return;
+    let best = null, bd = 32; for (const a of this.people.agents) { if (a.kind === 'protester' || a.prisoner || a.hidden || a.rider) continue; const d = Math.hypot(a.x - x, a.z - z); if (d < bd) { bd = d; best = a; } }
+    if (!best) return;
+    best.anim.phone = 1; best.calling = true; best.lookAtPlayer = true;
+    this.ui.bubble(best, ['אני מתקשר למ"צ!', 'הלו, משטרה צבאית? יש פה…', 'ראיתי הכול! מתקשר!'][Math.floor(Math.random() * 3)], 'civ', 2600);
+    this.calls.push({ a: best, t: 6, kind, severity, x, z, state: 'calling' });
+    this.ui.toast('📞 עד ראייה מתקשר למ"צ! (תתרחק או תתחבא)', 'warn');
+  }
+  updateCalls(dt) {
+    for (const c of this.calls) {
+      c.t -= dt; const a = c.a; if (a.dead) { c.state = 'done'; continue; }
+      a.anim.phone = 1;
+      if (c.t <= 0 && c.state === 'calling') {
+        c.state = 'done'; a.calling = false; a.anim.phone = 0; a.lookAtPlayer = false;
+        const P = this.player.pos; const seesNow = Math.hypot(P.x - a.x, P.z - a.z) < 45;
+        this.police.lastSeen = seesNow ? { x: P.x, z: P.z, t: this.state.time } : { x: c.x, z: c.z, t: this.state.time };
+        if (this.wanted.stars < c.severity) this.wanted.set(c.severity); this.wanted.unseen = 0; this.wanted.lost = !seesNow;
+        this.ui.toast('📻 עד ראייה דיווח עליך למ"צ', 'warn');
+      }
+    }
+    this.calls = this.calls.filter(c => c.state === 'calling');
   }
 
   // ---------- mission helpers ----------
@@ -316,10 +411,12 @@ export class Game {
       if (inp.hit('menu')) { this.input.exitLock(); this.pause(); }
       if (inp.hit('map')) { this.ui.toggleMap(!this.ui.mapOpen, this.mapState()); }
       if (inp.hit('missions')) { const open = !this.ui.missionsOpen; this._noPauseOnUnlock = true; if (open) this.input.exitLock(); else this.input.requestLock(); setTimeout(() => (this._noPauseOnUnlock = false), 300); this.ui.toggleMissions(open, this.missionsState()); }
-      if (inp.hit('camera')) { this.ui.camName(this.rig.next()); }
+      if (inp.hit('camera') && !this.ui.phoneOpen) { this.ui.camName(this.rig.next()); }
+      if (inp.hit('phone')) this.togglePhone();
+      if (this.ui.phoneOpen) { for (let k = 1; k <= 6; k++) if (inp.keys.has('Digit' + k) && inp.pressed.has('Digit' + k)) { const a = this._apps?.[k - 1]; if (a && !a.disabled) { this.audio.ui('click'); a.fn(); } } }
       if (inp.hit('skip') && !this.mission && this.state.mainIndex < MAIN.length) this.startMain(this.state.mainIndex);
     } else if (mode === 'paused' && inp.hit('menu')) this.ui.handlers.resume();
-    const simulate = (playing && !this.ui.inDialog) || mode === 'menu';
+    const simulate = (playing && !this.ui.inDialog && !this.ui.howtoOpen) || mode === 'menu';
     const active = playing && !this.ui.inDialog && !this.ui.mapOpen && !this.ui.missionsOpen && this.rig.mode !== 'cine' && !this.player.boarded;
 
     if (simulate) this.simulate(dt, active, mode === 'menu');
@@ -338,6 +435,7 @@ export class Game {
     if (playing || mode === 'paused') {
       this.ui.updateHUD(this.hudState());
       if (this.frame % 2 === 0) this.ui.drawMinimap(this.miniState());
+      this.updateGuidance(dt);
       if (this.ui.mapOpen && this.frame % 15 === 0) this.ui.drawBigMap(this.mapState());
     }
     this.ui.updateBubbles(this.camera, innerWidth, innerHeight);
@@ -349,7 +447,7 @@ export class Game {
   simulate(dt, active, menu) {
     const P = this.player; const inp = this.input;
     if (!menu) this.state.hours = (this.state.hours + dt / 60) % 24; // 1 game hour per real minute
-    this.susT = Math.max(0, this.susT - dt); this.disguiseCD = Math.max(0, this.disguiseCD - dt);
+    this.calls = this.calls || []; this.susT = Math.max(0, this.susT - dt); this.disguiseCD = Math.max(0, this.disguiseCD - dt);
     // player
     if (!menu) {
       const D = this.driving;
@@ -382,7 +480,7 @@ export class Game {
       if (inBase && this.police.anySees && this.wanted.stars < 3) this.wanted.set(3);
       this.wanted.update(dt, { player: P, crowdDensity: dens });
       this.protest.update(dt, { ...ctxBase });
-      this.jail.update(dt);
+      this.jail.update(dt); this.updateCalls(dt);
       this.crowdInfo = dens;
       if (this.driving.active && this.wanted.stars > 0) { // pinned by a jeep
         const v = this.driving.v; let pin = false; for (const j of this.police.jeeps) if (Math.hypot(j.pos.x - v.pos.x, j.pos.z - v.pos.z) < (j.len + v.len) / 2 + 0.8 && v.speed < 2.5) pin = true;
@@ -459,7 +557,7 @@ export class Game {
       vehicle: this.driving.active ? { name: this.driving.v.name, kmh: Math.round(Math.abs(this.driving.v.vel.x) * 3.6), damage: Math.min(1, (this.driving.v.damage || 0) / 4) } : null, prompt: this.curInteract?.label || null, promptKey: this.curInteract?.key || 'E', arrest: this.police.arrest, hours: this.state.hours, night: this.env.night, hidden: P.hidden && !P.boarded };
   }
   miniState() {
-    return { mapImage: this.city.mapCanvas, px: this.player.pos.x, pz: this.player.pos.z, pyaw: this.player.yaw, camYaw: this.rig.mode === 'cine' ? this.rig.cineYaw : this.rig.yaw, cones: this.police.coneInfo(), jeeps: this.police.jeeps.map(j => ({ x: j.pos.x, z: j.pos.z })), markers: this.markers(), stars: this.wanted.stars, drone: this.police.drone.active ? this.police.drone.footprint : null };
+    return { mapImage: this.city.mapCanvas, px: this.player.pos.x, pz: this.player.pos.z, pyaw: this.player.yaw, camYaw: this.rig.mode === 'cine' ? this.rig.cineYaw : this.rig.yaw, cones: this.police.coneInfo(), jeeps: this.police.jeeps.map(j => ({ x: j.pos.x, z: j.pos.z, yaw: j.yaw, sirens: j.sirens })), route: this.route, routeColor: this.routeColor, markers: this.navTarget ? [...this.markers(), { x: this.navTarget.x, z: this.navTarget.z, color: '#7aff9a' }] : this.markers(), stars: this.wanted.stars, drone: this.police.drone.active ? this.police.drone.footprint : null };
   }
   mapState() {
     const L = this.city.landmarks; const lms = Object.entries(L).filter(([k]) => LANDMARK_NAMES[k]).map(([k, v]) => ({ x: v.x, z: v.z, name: LANDMARK_NAMES[k], friend: k.startsWith('friend') }));

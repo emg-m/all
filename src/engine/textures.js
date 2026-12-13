@@ -107,9 +107,9 @@ export function makeFacade(kind, seed) {
   const W = 1024, H = 512; // 24m x 12m  => ~42 px / m
   const base = kind.startsWith('stone') ? stoneBase(W, H, seed, kind === 'stoneDark' ? [200, 180, 145] : [226, 210, 172], 24, 20) : plasterBase(W, H, seed, kind === 'plaster2' ? [232, 214, 170] : [224, 220, 208], kind === 'plaster2' ? 0.8 : 0.5);
   const rnd = mulberry32(seed * 7 + 3);
-  const col = base.col, hgt = base.hgt; const em = canvas(W / 2, H / 2);
-  const c = col.getContext('2d'), hc = hgt.getContext('2d'), ec = em.getContext('2d');
-  ec.fillStyle = '#000'; ec.fillRect(0, 0, em.width, em.height);
+  const col = base.col, hgt = base.hgt; const em = canvas(W / 2, H / 2); const rm = canvas(W / 2, H / 2);
+  const c = col.getContext('2d'), hc = hgt.getContext('2d'), ec = em.getContext('2d'), rc = rm.getContext('2d');
+  ec.fillStyle = '#000'; ec.fillRect(0, 0, em.width, em.height); rc.fillStyle = 'rgb(0,235,0)'; rc.fillRect(0, 0, rm.width, rm.height);
   const mw = W / 8, mh = H / 4;
   for (let f = 0; f < 4; f++) for (let m = 0; m < 8; m++) {
     const x0 = m * mw, y0 = f * mh; const ww = mw * (0.42 + (m % 3 === 1 ? 0.12 : 0)), wh = mh * 0.5;
@@ -122,6 +122,7 @@ export function makeFacade(kind, seed) {
     const g = c.createLinearGradient(wx, wy, wx + ww, wy + wh); g.addColorStop(0, '#2b333c'); g.addColorStop(0.5, '#47525e'); g.addColorStop(1, '#1d232a');
     c.fillStyle = g; c.fillRect(wx, wy, ww, wh);
     hc.fillStyle = '#222'; hc.fillRect(wx, wy, ww, wh);
+    rc.fillStyle = 'rgb(0,18,0)'; rc.fillRect(wx / 2, wy / 2, ww / 2, wh / 2); // glossy glass
     // aluminium frame & mullion
     c.strokeStyle = '#c9c9c4'; c.lineWidth = 3; c.strokeRect(wx, wy, ww, wh); c.beginPath(); c.moveTo(wx + ww / 2, wy); c.lineTo(wx + ww / 2, wy + wh); c.stroke();
     const lit = rnd() < 0.45; const warm = rnd();
@@ -131,7 +132,7 @@ export function makeFacade(kind, seed) {
       shutH = wh * (0.15 + rnd() * 0.85);
       const sc = rnd() < 0.5 ? [190, 190, 180] : rnd() < 0.5 ? [150, 160, 150] : [205, 200, 185];
       for (let yy = 0; yy < shutH; yy += 4) { c.fillStyle = `rgb(${sc[0] - (yy % 8 ? 12 : 0)},${sc[1] - (yy % 8 ? 12 : 0)},${sc[2] - (yy % 8 ? 12 : 0)})`; c.fillRect(wx, wy + yy, ww, 4); }
-      hc.fillStyle = '#888'; hc.fillRect(wx, wy, ww, shutH);
+      hc.fillStyle = '#888'; hc.fillRect(wx, wy, ww, shutH); rc.fillStyle = 'rgb(0,150,0)'; rc.fillRect(wx / 2, wy / 2, ww / 2, shutH / 2);
       c.fillStyle = '#777'; c.fillRect(wx - 4, wy - 10, ww + 8, 10); // shutter box
     }
     // window bars on some lower windows
@@ -151,8 +152,8 @@ export function makeFacade(kind, seed) {
   c.globalAlpha = 0.08; c.fillStyle = '#3a3020';
   for (let i = 0; i < 60; i++) { const x = rnd() * W; const y = rnd() * H; c.fillRect(x, y, 2 + rnd() * 3, 20 + rnd() * 60); }
   c.globalAlpha = 1;
-  const map = toTex(col); const normalMap = heightToNormal(hgt, 3); const emissiveMap = toTex(em);
-  return { map, normalMap, emissiveMap };
+  const map = toTex(col); const normalMap = heightToNormal(hgt, 3); const emissiveMap = toTex(em); const roughnessMap = toTex(rm, { srgb: false });
+  return { map, normalMap, emissiveMap, roughnessMap };
 }
 
 // Plain wall (sides, ground floors) from a base without windows
