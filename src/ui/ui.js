@@ -7,7 +7,7 @@ const fmtTime = h => { const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 
 
 export const CONTROLS = [
   ['W A S D', 'תנועה'], ['עכבר', 'הזזת המצלמה'], ['Shift', 'ריצה (צורכת סיבולת)'], ['C', 'התכופפות (שקט ואיטי)'], ['Space', 'קפיצה / טיפוס על קיר נמוך'],
-  ['E', 'אינטראקציה / הסתתרות / דיבור / סולם'], ['G / לחיצת עכבר', 'זריקת אבן להסחת דעת'], ['Q', '"החוטפים הגיעו!" – הזעקת המון'], ['F', 'כניסה לרכב / יציאה ממנו'], ['ברכב: W/S · A/D', 'גז ובלם/רוורס · היגוי'], ['ברכב: Space', 'בלם יד (החלקה)'], ['H', 'צופר / פעמון'], ['V', 'החלפת מצלמה'], ['T', 'טלפון: ניווט, מונית, הזעקה'],
+  ['E', 'אינטראקציה / הסתתרות / דיבור / סולם'], ['G / לחיצת עכבר', 'זריקת אבן להסחת דעת'], ['Q', '"החוטפים הגיעו!" – הזעקת המון'], ['F', 'כניסה לרכב / יציאה ממנו'], ['ברכב: W/S · A/D', 'גז ובלם/רוורס · היגוי'], ['ברכב: Space', 'בלם יד (החלקה)'], ['H', 'צופר / פעמון'], ['V', 'החלפת מצלמה'], ['T', 'טלפון: ניווט, מונית, הזעקה'], ['N', 'חדר המתאם: מפת הרשת, ילדי תצפית, אזהרות, קנייה'], ['X', 'החלפת דמות: יוסי ⇄ שמעון הנהג'],
   ['M', 'מפה מלאה'], ['Tab', 'משימות'], ['Esc', 'תפריט / השהיה'], ['גלגלת', 'קירוב / הרחקת מצלמה'], ['Enter', 'דילוג על דיאלוג'],
   ['שלט', 'סטיק שמאלי: תנועה · סטיק ימני: מבט · A קפיצה · B התכופפות · X פעולה · Y מצלמה · LB הזעקה · RB זריקה · L3 ריצה · RT/LT גז ובלם · D-pad למטה: רכב'],
 ];
@@ -45,6 +45,10 @@ export class UI {
         <div class="hw"><div class="hi">⭐</div><b>כוכבים</b><p>כשמגלים אותך מקבלים כוכבים. כל כוכב מביא עוד ג'יפים שמגיעים בסירנה ומורידים חיילים, ואחר כך גם רחפן ומחסומים. כדי שהכוכבים ירדו, צריך להיעלם מהעין.</p></div>
         <div class="hw"><div class="hi">🚪</div><b>להיעלם</b><p>לחץ E ליד כניסה לבניין, חדר מדרגות, פח או שיח. אצל חבר (במפה) אפשר להחליף בגדים, וזה מוריד כוכבים. בתוך המון קשה מאוד לראות אותך.</p></div>
         <div class="hw"><div class="hi">🚗</div><b>רכבים</b><p>F ליד רכב = נכנסים ונוסעים. אם ברכב יש נהג, עדים יתקשרו למ"צ. ג'יפ צבאי = מיד שני כוכבים. W/S גז ובלם, A/D היגוי, רווח בלם יד, H צופר.</p></div>
+        <div class="hw"><div class="hi">📅</div><b>ימים ומבצעים</b><p>כל בוקר מ"צ מתחילים מבצע אחר: מחסומים, בלשים בלבוש אזרחי, רחפן, סריקה בשוק. אזורים שבהם ראו אותך הופכים "חמים" ויש בהם יותר סיורים. עונה = 14 ימים, ופורים ביום 7.</p></div>
+        <div class="hw"><div class="hi">⚖</div><b>מעצר ושפיטה</b><p>נתפסת? יש שפיטה: עריקות = 10 ימים בפעם הראשונה, 20 בשנייה, 30 בהמשך, ועוד ימים על בריחה, ג'יפ או נהיגה פרועה. בכלא כל לילה = יום, ושחרור מוקדם אחרי שני שליש. אפשר גם לברוח.</p></div>
+        <div class="hw"><div class="hi">📡</div><b>הרשת (N, X)</b><p>N פותח את חדר המתאם: הבחורים, ילדי תצפית שמתריעים על ג'יפים, אזהרות לפני פשיטות לילה, חילוץ חברים מהכלא וקנייה מהקופה. X מחליף לשמעון נהג המונית, שמסיע נוסעים ויכול לאסוף את יוסי.</p></div>
+        <div class="hw"><div class="hi">🧑‍🤝‍🧑</div><b>להשתלב</b><p>ליד חבורות, ספסלים ודוכנים לוחצים E כדי להשתלב: ללמוד גמרא, לעמוד במניין, לסחוב ארגז. מ"צ כמעט לא שמים לב, אבל בלש קרוב כן. יש גם מרתפים עם מעברים בין בניינים וקרשים בין גגות.</p></div>
         <div class="hw"><div class="hi">📱</div><b>הטלפון (T)</b><p>ניווט לחבר או למסתור, מונית, הזעקת "צבע שחור" (Q) ורשימת המשימות. M = מפה גדולה, Tab = משימות.</p></div>
       </div><div class="buttons"><button class="primary" id="howto-ok">הבנתי, יאללה!</button></div></div></div>`); root.appendChild(this.howto);
     this.dialogEl = $(`<div id="dialog" class="hidden"><div id="dlg-who"></div><div id="dlg-text"></div><div id="dlg-next">לחץ E או Enter להמשך ◂</div></div>`); root.appendChild(this.dialogEl);
@@ -104,6 +108,8 @@ export class UI {
     const s = this.handlers.getSettings();
     const p = this.el('sub-panel'); p.innerHTML = `<h2>הגדרות</h2>
       <div class="row"><label>איכות גרפיקה</label><select id="set-q"><option value="low">נמוכה</option><option value="medium">בינונית</option><option value="high">גבוהה</option></select></div>
+      <div class="row"><label>רמת קושי</label><select id="set-diff"><option value="easy">קל – מ"צ פחות ערניים</option><option value="normal">רגיל</option><option value="hard">קשה – מ"צ על הזנב</option></select></div>
+      <div class="row"><label>שליטה במגע (טלפון/טאבלט)</label><input id="set-touch" type="checkbox"></div>
       <div class="row"><label>רגישות עכבר</label><input id="set-sens" type="range" min="0.2" max="2.5" step="0.05"><span id="v-sens"></span></div>
       <div class="row"><label>היפוך ציר Y</label><input id="set-inv" type="checkbox"></div>
       <div class="row"><label>עוצמה כללית</label><input id="set-vol" type="range" min="0" max="1" step="0.05"></div>
@@ -115,10 +121,10 @@ export class UI {
       <div class="buttons"><button id="set-ok" class="primary">שמירה וחזרה</button></div>`;
     const q = p.querySelector('#set-q'); q.value = s.quality; const sens = p.querySelector('#set-sens'); sens.value = s.sens; p.querySelector('#v-sens').textContent = (+s.sens).toFixed(2);
     sens.oninput = () => (p.querySelector('#v-sens').textContent = (+sens.value).toFixed(2));
-    p.querySelector('#set-inv').checked = s.invertY; p.querySelector('#set-vol').value = s.master; p.querySelector('#set-mus').value = s.music; p.querySelector('#set-sfx').value = s.sfx; p.querySelector('#set-cam').value = s.camera; p.querySelector('#set-fps').checked = s.fps;
+    p.querySelector('#set-inv').checked = s.invertY; p.querySelector('#set-vol').value = s.master; p.querySelector('#set-mus').value = s.music; p.querySelector('#set-sfx').value = s.sfx; p.querySelector('#set-cam').value = s.camera; p.querySelector('#set-fps').checked = s.fps; p.querySelector('#set-diff').value = s.difficulty || 'normal'; p.querySelector('#set-touch').checked = !!s.touch;
     p.querySelector('#set-ok').onclick = () => {
       this.handlers.click?.();
-      this.handlers.setSettings({ quality: q.value, sens: +sens.value, invertY: p.querySelector('#set-inv').checked, master: +p.querySelector('#set-vol').value, music: +p.querySelector('#set-mus').value, sfx: +p.querySelector('#set-sfx').value, camera: p.querySelector('#set-cam').value, fps: p.querySelector('#set-fps').checked });
+      this.handlers.setSettings({ quality: q.value, sens: +sens.value, invertY: p.querySelector('#set-inv').checked, master: +p.querySelector('#set-vol').value, music: +p.querySelector('#set-mus').value, sfx: +p.querySelector('#set-sfx').value, camera: p.querySelector('#set-cam').value, fps: p.querySelector('#set-fps').checked, difficulty: p.querySelector('#set-diff').value, touch: p.querySelector('#set-touch').checked });
       this.closeSub();
     };
     this.subEl.classList.remove('hidden');

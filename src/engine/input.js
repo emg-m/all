@@ -3,7 +3,7 @@ const ACTION_KEYS = {
   jump: ['Space'], crouch: ['KeyC', 'ControlLeft'], interact: ['KeyE'], protest: ['KeyQ'], camera: ['KeyV'],
   map: ['KeyM'], missions: ['Tab'], menu: ['Escape', 'KeyP'], sprint: ['ShiftLeft', 'ShiftRight'], throw: ['KeyG'],
   up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  skip: ['Enter', 'NumpadEnter'], vehicle: ['KeyF'], horn: ['KeyH'], phone: ['KeyT'],
+  skip: ['Enter', 'NumpadEnter'], vehicle: ['KeyF'], horn: ['KeyH'], phone: ['KeyT'], coord: ['KeyN'], hero: ['KeyX'],
 };
 // Gamepad standard mapping
 const PAD = { jump: 0, crouch: 1, interact: 2, camera: 3, protest: 4, throw: 5, sprint: 10, menu: 9, map: 8, missions: 12, skip: 0, vehicle: 13, horn: 11 };
@@ -12,7 +12,7 @@ export class Input {
   constructor(dom) {
     this.dom = dom; this.keys = new Set(); this.pressed = new Set(); this.mouseDX = 0; this.mouseDY = 0; this.wheel = 0;
     this.locked = false; this.sensitivity = 1; this.invertY = false; this.padIndex = -1; this.padPrev = []; this.padState = { lx: 0, ly: 0, rx: 0, ry: 0 };
-    this.enabled = true; this.lastDevice = 'kbm';
+    this.enabled = true; this.lastDevice = 'kbm'; this.touchAxis = { x: 0, y: 0 }; this.dragging = false;
     addEventListener('keydown', e => {
       if (e.code === 'Tab') e.preventDefault();
       if (e.code === 'Space' && document.pointerLockElement) e.preventDefault();
@@ -21,7 +21,10 @@ export class Input {
     });
     addEventListener('keyup', e => { this.keys.delete(e.code); });
     addEventListener('blur', () => this.keys.clear());
-    addEventListener('mousemove', e => { if (this.locked) { this.mouseDX += e.movementX; this.mouseDY += e.movementY; } });
+    addEventListener('mousemove', e => { if (this.locked || this.dragging) { this.mouseDX += e.movementX; this.mouseDY += e.movementY; } });
+    // without pointer lock: hold the right mouse button (or left on the 3D view) and drag to look around
+    dom.addEventListener('mousedown', e => { if (!this.locked && (e.button === 2 || e.button === 0)) this.dragging = true; });
+    addEventListener('mouseup', () => { this.dragging = false; });
     addEventListener('wheel', e => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
     addEventListener('mousedown', e => { if (this.locked && e.button === 0) this.pressed.add('Mouse0'); if (this.locked && e.button === 2) this.pressed.add('Mouse2'); });
     addEventListener('contextmenu', e => e.preventDefault());
@@ -62,7 +65,7 @@ export class Input {
   moveAxis() {
     let x = 0, y = 0; if (!this.enabled) return { x, y };
     if (this.down('up')) y += 1; if (this.down('down')) y -= 1; if (this.down('left')) x -= 1; if (this.down('right')) x += 1;
-    x += this.padState.lx; y -= this.padState.ly;
+    x += this.padState.lx; y -= this.padState.ly; x += this.touchAxis.x; y += this.touchAxis.y;
     if (this.pad) { y += (this.pad.buttons[7]?.value || 0) - (this.pad.buttons[6]?.value || 0); }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     return { x, y };

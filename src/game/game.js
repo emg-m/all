@@ -21,6 +21,11 @@ import { Driving } from './driving.js';
 import { Jail } from './jail.js';
 import { outfit } from '../chars/body.js';
 import { clamp } from '../engine/util.js';
+import { Season, OPS, SEASON_DAYS, ACHIEVEMENTS, KIDS } from './season.js';
+import { installSeasonUI } from '../ui/seasonui.js';
+import { installNetwork } from './network.js';
+import { installExtras } from './extras.js';
+import { installTouch } from '../ui/touch.js';
 
 const SAVE_KEY = 'habachur-save-v1', SET_KEY = 'habachur-settings-v1';
 const tick = () => new Promise(r => setTimeout(r, 0));
@@ -51,13 +56,13 @@ export class Game {
     this.player = new Player(this.scene, this.city, this.input);
     this.rig = new CameraRig(this.camera, this.city);
     this.audio = new Audio();
-    this.ui = new UI(document.getElementById('ui'));
+    this.ui = new UI(document.getElementById('ui')); installSeasonUI(this.ui); this.touch = installTouch(this.input, document.body);
     this.driving = new Driving(this);
     this.traffic.onSpawnOpen = v => this.people.add({ kind: 'rider', outfit: outfit('civ', Math.random), x: v.pos.x, z: v.pos.z, yaw: v.yaw });
     this.traffic.onRemoveRider = a => { a.dead = true; };
-    this.jail = new Jail(this);
+    this.jail = new Jail(this); this.season = new Season(this);
     progress(0.86, 'מפזרים אנשים ברחובות…'); await tick();
-    this.populate();
+    this.populate(); this.season.applyOp(); this.initHeroes(); this.buildRoofBridges(); this.buildTunnels();
     this.R.setup(this.scene, this.camera);
     this.applySettings(this.settings, true);
     this.bindUI(); this.bindEvents();
@@ -103,6 +108,7 @@ export class Game {
     if (!first && this.rig.mode !== this.settings.camera && this.state?.mode !== 'play') this.rig.setMode(this.settings.camera);
     if (first) this.rig.mode = this.settings.camera === 'cine' ? 'third' : this.settings.camera;
     if (this.settings.fps) this.fpsEl(); else document.getElementById('fps')?.remove();
+    this.touch?.show(!!this.settings.touch || (first && 'ontouchstart' in window && this.settings.touch === undefined));
   }
   fpsEl() { if (!document.getElementById('fps')) { const e = document.createElement('div'); e.id = 'fps'; document.body.appendChild(e); } }
 
@@ -110,7 +116,7 @@ export class Game {
     const ui = this.ui;
     ui.handlers = {
       click: () => this.audio.ui('click'),
-      newGame: () => { localStorage.removeItem(SAVE_KEY); this.state.mainIndex = 0; this.state.rep = 0; this.state.sideDone = {}; this.state.protestUnlocked = false; this.protest.reputation = 0; this.player.setOutfit('default'); this.enterPlay(); this.input.exitLock(); this.ui.showHowTo(() => { this.input.requestLock(); this.startMain(0); }); },
+      newGame: () => { localStorage.removeItem(SAVE_KEY); this.season.clearOp(); for (const l of [...this.season.lookouts]) this.season.removeLookout(l); this.season.reset(); this.season.applyOp(); this.restoreHero?.(); this.state.mainIndex = 0; this.state.rep = 0; this.state.sideDone = {}; this.state.protestUnlocked = false; this.protest.reputation = 0; this.player.setOutfit('default'); this.enterPlay(); this.input.exitLock(); this.ui.showHowTo(() => { this.input.requestLock(); this.startMain(0); }); },
       howto: () => this.ui.showHowTo(),
       continue: () => { this.load(); this.enterPlay(); if (this._loadJailed) this.jail.imprison(); else if (this.state.mainIndex < MAIN.length) this.startMain(this.state.mainIndex); else this.freeRoamAt(); },
       resume: () => this.enterPlay(),
@@ -119,7 +125,7 @@ export class Game {
       startSide: id => this.startSide(id), cancelSide: () => this.endSide(false),
     };
     this.ui.el('btn-retry').onclick = () => { this.audio.ui('click'); this.retry(); };
-    this.ui.el('btn-jail').onclick = () => { this.audio.ui('click'); if (this.mission) this.cleanupMission(); this.jail.imprison(); };
+    this.ui.el('btn-jail').onclick = () => { this.audio.ui('click'); if (this.mission) this.cleanupMission(); this.ui.hideArrest(); this.season.startTrial(() => { this.season.advanceToMorning(8); this.jail.imprison(); }); };
     this.ui.el('btn-arrest-menu').onclick = () => { this.audio.ui('click'); this.ui.hideArrest(); this.wanted.reset(); this.police.calmDown(); this.police.arrest = 0; this.ui.handlers.quit(); };
   }
 
@@ -141,7 +147,7 @@ export class Game {
     this.protest.onEnd = () => this.ui.toast('ההמון התפזר.');
     this.wanted.onChange = (s, old) => { if (s > old) { A.ui('star'); A.radio(); } if (s === 0 && old > 0) { this.ui.toast('המעקב נותק. אתה חופשי.'); A.ui('objective'); } };
     this.R.renderer.domElement.addEventListener('click', () => { if (this.state.mode === 'play') this.input.requestLock(); this.audio.start(); });
-    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.state.mode === 'play' && !this.ui.missionsOpen && !this.ui.inDialog && !this.ui.howtoOpen && !this.ui.phoneOpen && !this._noPauseOnUnlock) this.pause(); });
+    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.state.mode === 'play' && !this.ui.missionsOpen && !this.ui.inDialog && !this.ui.howtoOpen && !this.ui.phoneOpen && !this.ui.coordOpen && !this.ui.endOpen && !this.ui.trialOpen && !this._noPauseOnUnlock) this.pause(); });
     addEventListener('keydown', e => { if (['Enter', 'NumpadEnter'].includes(e.code) || e.code === 'KeyE') { if (this.ui.inDialog) { this.ui.advanceDialog(); this.input.pressed.delete(e.code); } } });
     this.ui.dialogEl.addEventListener('click', () => this.ui.advanceDialog());
     addEventListener('pointerdown', () => this.audio.start(), { once: true });
@@ -162,7 +168,7 @@ export class Game {
     for (const v of m.vehicles || []) { this.scene.remove(v.mesh); const i = this.traffic.vehicles.indexOf(v); if (i >= 0) this.traffic.vehicles.splice(i, 1); }
     if (m.friend && !m.keepFriend) this.people.remove(m.friend);
     m.def.cleanup?.(this, m);
-    this.mission = null; this.ui.item('');
+    this.mission = null; this.ui.item(''); this.season.applyOp();
     if (this.player.boarded) this.unboardBus();
   }
   startMain(i) {
@@ -176,6 +182,7 @@ export class Game {
       for (const o of [...this.police.officers]) if (o.role === 'responder') this.police.removeOfficer(o);
       this.player.unhide(); this.player.ladder = null;
       if (this.player.outfitKey !== 'default') this.player.setOutfit('default');
+      this.season.clearOp(); this.restoreHero();
       this.mission = { def, i, spawned: [], ladders: [], objects: [], vehicles: [], stepIdx: -1, steps: null };
       this.setTime(def.time); def.setup(this); this.mission.steps = def.steps(this);
       if (i >= 2) this.state.protestUnlocked = true;
@@ -215,7 +222,7 @@ export class Game {
     this.state.mode = 'arrested'; this.audio.ui('arrest'); this.input.exitLock(); if (this.driving.active) this.driving.exit(true);
     const lines = ['השוטר מנומס, אבל נחוש: "בוא איתנו, בחור."', 'נעצרת. הג\'יפ כבר מחכה בפינה.', 'לפעמים צריך לדעת מתי להסתתר.'];
     const story = this.mission?.def.jailOnArrest;
-    if (!this.mission || story) this.ui.showArrest(lines[Math.floor(Math.random() * lines.length)] + ' נשלחת לכלא 4.', { jail: true, retryLabel: this.mission ? 'נסה שוב את המשימה' : 'לוותר ולחזור הביתה' });
+    if (!this.mission || story) this.ui.showArrest(lines[Math.floor(Math.random() * lines.length)] + ' מעבירים אותך לבסיס מ"צ לשפיטה.', { jail: true, retryLabel: this.mission ? 'נסה שוב את המשימה' : 'לוותר ולחזור הביתה' });
     else this.ui.showArrest(lines[Math.floor(Math.random() * lines.length)], { jail: false });
   }
 
@@ -311,7 +318,7 @@ export class Game {
   // ---------- crimes & witnesses ----------
   // a civilian who saw something phones the MP; an officer who saw it reacts at once
   reportCrime(x, z, kind, severity = 1) {
-    const P = this.player;
+    const P = this.player; this.season.offense(kind === 'carjack' ? 'carjack' : 'crash');
     for (const o of this.police.officers) { if (Math.hypot(o.x - x, o.z - z) < 35 && this.city.los(o.x, 1.6, o.z, x, 1.2, z)) { this.police.lastSeen = { x: P.pos.x, z: P.pos.z, t: this.state.time }; this.police.startChase(o); if (this.wanted.stars < severity) this.wanted.set(severity); return; } }
     if (this.calls.some(c => c.state === 'calling')) return;
     let best = null, bd = 32; for (const a of this.people.agents) { if (a.kind === 'protester' || a.prisoner || a.hidden || a.rider) continue; const d = Math.hypot(a.x - x, a.z - z); if (d < bd) { bd = d; best = a; } }
@@ -385,7 +392,7 @@ export class Game {
   // ---------- saving ----------
   save() {
     const s = this.state; const p = this.player.pos;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, mainIndex: s.mainIndex, rep: s.rep, sideDone: s.sideDone, hours: s.hours, pos: [p.x, p.y, p.z], outfit: this.player.outfitKey, protestUnlocked: s.protestUnlocked, inMission: !!this.mission, jailed: this.jail.imprisoned && !this.mission }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, mainIndex: s.mainIndex, rep: s.rep, sideDone: s.sideDone, hours: s.hours, pos: [p.x, p.y, p.z], outfit: this.player.outfitKey, protestUnlocked: s.protestUnlocked, inMission: !!this.mission, jailed: this.jail.imprisoned && !this.mission, season: this.season.toJSON() }));
   }
   load() {
     try {
@@ -393,7 +400,7 @@ export class Game {
       Object.assign(this.state, { mainIndex: d.mainIndex || 0, rep: d.rep || 0, sideDone: d.sideDone || {}, hours: d.hours ?? 9.5, protestUnlocked: !!d.protestUnlocked });
       this.protest.reputation = this.state.rep; if (d.outfit) this.player.setOutfit(d.outfit);
       if (d.pos) this.player.teleport(d.pos[0], d.pos[2], 0, d.pos[1]);
-      this._loadJailed = !!d.jailed;
+      this._loadJailed = !!d.jailed; this.season.fromJSON(d.season);
     } catch (e) { console.warn('save corrupt', e); }
   }
 
@@ -407,6 +414,7 @@ export class Game {
       if (st.interacts) for (const it of st.interacts(m.stepState)) consider(it, () => st.onInteract(this, m.stepState, it));
     }
     if (this.side?.def.interacts) for (const it of this.side.def.interacts(this.side.state, this)) consider(it, () => this.side.def.onInteract(this, this.side.state, it));
+    this.seasonInteracts(consider);
     if (best) return best;
     if (this.jail.insideOrOnWall()) { for (const it of this.jail.interacts()) consider(it, it.cb || (() => {})); if (best) return best; }
     // friends' houses: change clothes
@@ -425,16 +433,19 @@ export class Game {
     const mode = this.state.mode; const playing = mode === 'play';
     // global keys
     if (playing && !this.ui.inDialog) {
-      if (inp.hit('menu')) { this.input.exitLock(); this.pause(); }
+      if (inp.hit('menu') && !this.ui.coordOpen) { this.input.exitLock(); this.pause(); }
       if (inp.hit('map')) { this.ui.toggleMap(!this.ui.mapOpen, this.mapState()); }
       if (inp.hit('missions')) { const open = !this.ui.missionsOpen; this._noPauseOnUnlock = true; if (open) this.input.exitLock(); else this.input.requestLock(); setTimeout(() => (this._noPauseOnUnlock = false), 300); this.ui.toggleMissions(open, this.missionsState()); }
       if (inp.hit('camera') && !this.ui.phoneOpen) { this.ui.camName(this.rig.next()); }
       if (inp.hit('phone')) this.togglePhone();
+      if (inp.hit('coord') && !this.ui.coordOpen) this.openCoord();
+      if (inp.hit('hero')) this.switchHero();
       if (this.ui.phoneOpen) { for (let k = 1; k <= 6; k++) if (inp.keys.has('Digit' + k) && inp.pressed.has('Digit' + k)) { const a = this._apps?.[k - 1]; if (a && !a.disabled) { this.audio.ui('click'); a.fn(); } } }
       if (inp.hit('skip') && !this.mission && this.state.mainIndex < MAIN.length) this.startMain(this.state.mainIndex);
     } else if (mode === 'paused' && inp.hit('menu')) this.ui.handlers.resume();
-    const simulate = (playing && !this.ui.inDialog && !this.ui.howtoOpen) || mode === 'menu';
-    const active = playing && !this.ui.inDialog && !this.ui.mapOpen && !this.ui.missionsOpen && this.rig.mode !== 'cine' && !this.player.boarded;
+    if (playing && this.ui.coordOpen && (inp.hit('coord') || inp.hit('menu'))) this.closeCoord();
+    const simulate = (playing && !this.ui.inDialog && !this.ui.howtoOpen && !this.ui.coordOpen && !this.ui.endOpen) || mode === 'menu';
+    const active = playing && !this.ui.inDialog && !this.ui.coordOpen && !this.ui.mapOpen && !this.ui.missionsOpen && this.rig.mode !== 'cine' && !this.player.boarded;
 
     if (simulate) this.simulate(dt, active, mode === 'menu');
     // camera
@@ -452,7 +463,7 @@ export class Game {
     this.audio.update(dt, { detect: mode === 'play' ? this.police.detection : 0, lost: this.wanted.lost, tired: mode === 'play' && (this.player.exhausted || (this.player.sprinting && this.player.stamina < 0.35)), stars: mode === 'play' ? this.wanted.stars : 0, night: this.env.night, crowd: this.crowdLevel || 0, chanting: (this.crowdLevel || 0) > 0.05, siren: this.sirenLevel || 0 });
     // UI
     if (playing || mode === 'paused') {
-      this.ui.updateHUD(this.hudState());
+      this.ui.updateHUD(this.hudState()); this.updateSeasonHUD();
       if (this.frame % 2 === 0) this.ui.drawMinimap(this.miniState());
       this.updateGuidance(dt);
       if (this.ui.mapOpen && this.frame % 15 === 0) this.ui.drawBigMap(this.mapState());
@@ -495,12 +506,17 @@ export class Game {
       let under = false; for (const c of this.city.covers) if ((c.x - P.pos.x) ** 2 + (c.z - P.pos.z) ** 2 < c.r * c.r) { under = true; break; }
       const b = this.city.landmarks.base.inside; const inBase = P.pos.x > b.x0 && P.pos.x < b.x1 && P.pos.z > b.z0 && P.pos.z < b.z1;
       const prisonerOut = P.outfitKey === 'prisoner' && !this.jail.insideOrOnWall();
-      const pctx = { ...ctxBase, night, lit, crowdDensity: dens, weather: this.weather.visionFactor(), invisible: this.jail.legit(), underCover: under || P.pos.y < -1, stars: this.wanted.stars, disguised: P.outfitKey !== 'default', suspiciousAct: this.susT > 0 || inBase || prisonerOut, traffic: true, reckless: this.driving.reckless };
+      if (inBase && this.police.anySees) this.season.offense('base');
+      const S = this.season; let hot = null; if (this.police.dronePatrol) { let bi = 0; for (let i = 1; i < 64; i++) if (S.heat[i] > S.heat[bi]) bi = i; hot = S.heat[bi] > 0.2 ? { x: (bi % 8) * 80 - 280, z: Math.floor(bi / 8) * 80 - 280 } : { x: P.pos.x + 40, z: P.pos.z }; }
+      const D = this.settings.difficulty || 'normal';
+      const pctx = { ...ctxBase, purim: S.purim, civilian: S.hero === 'shimon', droneFocus: hot, ambientBonus: (S.op === 'quiet' ? -2 : 0) + Math.floor(S.heatAt(P.pos.x, P.pos.z) / 2), blendFactor: P.blend ? o => S.blendFactor(o) : null, diffRange: D === 'easy' ? 0.82 : D === 'hard' ? 1.15 : 1, diffSus: D === 'easy' ? 0.75 : D === 'hard' ? 1.3 : 1, diffSpeed: D === 'easy' ? 0.9 : D === 'hard' ? 1.08 : 1, night, lit, crowdDensity: dens, weather: this.weather.visionFactor(), invisible: this.jail.legit(), underCover: under || P.pos.y < -1, stars: this.wanted.stars, disguised: P.outfitKey !== 'default', suspiciousAct: this.susT > 0 || inBase || prisonerOut, traffic: true, reckless: this.driving.reckless };
       this.police.update(dt, pctx);
       if (inBase && this.police.anySees && this.wanted.stars < 3) this.wanted.set(3);
       this.wanted.update(dt, { player: P, crowdDensity: dens });
       this.protest.update(dt, { ...ctxBase });
       this.jail.update(dt); this.updateCalls(dt);
+      S.update(dt, active); this.updateFares(dt); this.updatePickup(dt); this.checkRoof();
+      if (P.hidden?.safe) { this.safeT = (this.safeT || 0) + dt; if (this.safeT > 8 && this.wanted.stars > 0) { this.wanted.reduce(5); this.ui.toast('🏠 בדירת המסתור. המעקב התאפס.'); } } else this.safeT = 0;
       this.crowdInfo = dens;
       if (this.driving.active && this.wanted.stars > 0) { // pinned by a jeep
         const v = this.driving.v; let pin = false; for (const j of this.police.jeeps) if (Math.hypot(j.pos.x - v.pos.x, j.pos.z - v.pos.z) < (j.len + v.len) / 2 + 0.8 && v.speed < 2.5) pin = true;
@@ -565,6 +581,7 @@ export class Game {
     const out = []; const m = this.mission; const st = m && m.steps && m.steps[m.stepIdx];
     if (st) { if (st.markers) for (const p of st.markers(m.stepState)) out.push({ x: p.x, z: p.z }); else if (st.marker) { const p = st.marker(this); if (p) out.push({ x: p.x, z: p.z }); } }
     if (this.side?.def.markers) for (const p of this.side.def.markers(this.side.state, this)) out.push({ x: p.x, z: p.z, color: '#7ad3ff' });
+    const fm = this.fareMarker?.(); if (fm) out.push(fm);
     return out;
   }
   hudState() {
@@ -577,11 +594,14 @@ export class Game {
       vehicle: this.driving.active ? { name: this.driving.v.name, kmh: Math.round(Math.abs(this.driving.v.vel.x) * 3.6), damage: Math.min(1, (this.driving.v.damage || 0) / 4) } : null, prompt: this.curInteract?.label || null, promptKey: this.curInteract?.key || 'E', arrest: this.police.arrest, hours: this.state.hours, night: this.env.night, hidden: P.hidden && !P.boarded };
   }
   miniState() {
-    return { mapImage: this.city.mapCanvas, px: this.player.pos.x, pz: this.player.pos.z, pyaw: this.player.yaw, camYaw: this.rig.mode === 'cine' ? this.rig.cineYaw : this.rig.yaw, cones: this.police.coneInfo(), jeeps: this.police.jeeps.map(j => ({ x: j.pos.x, z: j.pos.z, yaw: j.yaw, sirens: j.sirens })), route: this.route, routeColor: this.routeColor, markers: this.navTarget ? [...this.markers(), { x: this.navTarget.x, z: this.navTarget.z, color: '#7aff9a' }] : this.markers(), stars: this.wanted.stars, drone: this.police.drone.active ? this.police.drone.footprint : null };
+    return { mapImage: this.city.mapCanvas, px: this.player.pos.x, pz: this.player.pos.z, pyaw: this.player.yaw, camYaw: this.rig.mode === 'cine' ? this.rig.cineYaw : this.rig.yaw, cones: this.season.scanner ? this.police.officers.map(o => ({ x: o.x, z: o.z, yaw: o.yaw, state: o.undercover && o.state !== 'chase' ? 'undercover' : o.state, range: o.state === 'chase' ? 30 : 22 })) : this.police.coneInfo(), jeeps: this.police.jeeps.map(j => ({ x: j.pos.x, z: j.pos.z, yaw: j.yaw, sirens: j.sirens })), route: this.route, routeColor: this.routeColor, markers: [...this.markers(), ...(this.navTarget ? [{ x: this.navTarget.x, z: this.navTarget.z, color: '#7aff9a' }] : []), ...this.season.markersT.map(m => ({ x: m.x, z: m.z, color: m.color, ping: true }))], stars: this.wanted.stars, drone: this.police.drone.active ? this.police.drone.footprint : null };
   }
   mapState() {
     const L = this.city.landmarks; const lms = Object.entries(L).filter(([k]) => LANDMARK_NAMES[k]).map(([k, v]) => ({ x: v.x, z: v.z, name: LANDMARK_NAMES[k], friend: k.startsWith('friend') }));
-    return { ...this.miniState(), landmarks: lms, hideSpots: this.city.hideSpots };
+    const ms = this.miniState(); const S = this.season;
+    ms.markers = [...ms.markers, ...(this.tunnels || []).filter(t => S.tunnelsFound[t.id]).map(t => ({ x: t.x, z: t.z, color: '#b48aff' })), ...S.lookouts.map(l => ({ x: l.x, z: l.z, color: '#ffd34a' }))];
+    return { ...ms, landmarks: lms, hideSpots: this.city.hideSpots };
   }
   missionsState() { return { main: MAIN, mainIndex: this.state.mainIndex, objective: this.objectiveText(), side: SIDE, sideDone: this.state.sideDone, sideActive: this.side?.def.id, sideUnlocked: this.state.mainIndex >= 2 }; }
 }
+installNetwork(Game.prototype); installExtras(Game.prototype);

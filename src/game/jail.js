@@ -55,25 +55,26 @@ export class Jail {
       g.wanted.reset(); g.police.calmDown(); g.police.clearRoadblocks(); g.police.arrest = 0;
       for (const o of [...g.police.officers]) if (o.role === 'responder') g.police.removeOfficer(o);
       g.player.unhide(); g.player.setOutfit('prisoner'); g.player.teleport(c.x - 0.5, c.z, Math.PI); g.rig.yaw = 0; g.rig.pitch = -0.15;
-      this.imprisoned = true; this.pick = 0; this.alarm = false; this.story = story;
+      this.imprisoned = true; this.pick = 0; this.alarm = false; this.story = story; this.badMarks = 0;
       g.state.mode = 'play'; g.ui.hideArrest(); g.ui.showHUD(true); g.input.requestLock(); g.audio.door('metal');
-      g.ui.fade(0); if (!story) { g.ui.banner('כלא 4', 'התא נסגר מאחוריך'); setTimeout(() => g.ui.tip('אפשר לחכות לשחרור (E ליד הדרגש) – או לברוח: עמוד ליד דלת התא והחזק E כדי לפרוץ את המנעול, כשאף שומר לא מסתכל.'), 1500); }
+      g.ui.fade(0); if (!story) { const S = g.season?.sentence; g.ui.banner('כלא 4', S ? `${S.days} ימי מחבוש` : 'התא נסגר מאחוריך'); setTimeout(() => g.ui.tip('כל לילה על הדרגש (E) = יום של העונש. התנהגות טובה = שחרור אחרי שני שליש. אפשר גם לברוח: לפרוץ את מנעול התא (החזק E ליד הדלת) כשאף שומר לא מסתכל – אבל זה יוסיף 10 ימים בשפיטה הבאה.'), 1500); }
     }, 700);
   }
 
   release() { // served the sentence
-    const g = this.g; g.ui.fade(1);
+    const g = this.g; if (this.releasing || !this.imprisoned) return; this.releasing = true; g.ui.fade(1);
     setTimeout(() => {
-      this.imprisoned = false; g.setTime(g.state.hours + 10); g.state.rep = Math.max(0, g.state.rep - 1); g.protest.reputation = g.state.rep;
+      const S = g.season; const days = S?.sentence?.days; const early = S?.sentence && S.sentence.served < S.sentence.days;
+      this.releasing = false; this.imprisoned = false; if (!S?.sentence) g.setTime(g.state.hours + 10); else g.setTime(9); S?.onRelease(); g.state.rep = Math.max(0, g.state.rep - 1); g.protest.reputation = g.state.rep;
       g.player.setOutfit('default'); g.player.teleport(this.J.release.x, this.J.release.z, 0); for (const cc of this.J.cells) g.city.setDoor(cc.door, false);
-      g.ui.fade(0); g.ui.banner('שוחררת', 'אחרי לילה ארוך בכלא 4'); g.ui.toast('מוניטין −1 · החבר\'ה דאגו לך'); g.save();
+      g.ui.fade(0); g.ui.banner(early ? 'שחרור מוקדם!' : 'שוחררת', days ? (early ? 'ועדת שליש אישרה שחרור על התנהגות טובה' : `אחרי ${days} ימים בכלא 4`) : 'אחרי לילה ארוך בכלא 4'); g.ui.toast('מוניטין −1 · החבר\'ה דאגו לך'); g.save();
     }, 900);
   }
 
   escaped() {
     const g = this.g; this.imprisoned = false; this.pick = 0;
     g.ui.banner('ברחת מכלא 4!', this.alarm ? 'האזעקה צועקת מאחוריך' : 'אף אחד עוד לא שם לב'); g.audio.ui('complete');
-    if (!this.story) { g.state.rep += 1; g.protest.reputation = g.state.rep; g.ui.tip('בגדי האסיר בולטים מאוד. רוץ לאחד החברים (מסומנים במפה) כדי להחליף בגדים.'); }
+    if (!this.story) { g.season?.onEscape(); g.state.rep += 1; g.protest.reputation = g.state.rep; g.ui.tip('בגדי האסיר בולטים מאוד. רוץ לאחד החברים (מסומנים במפה) כדי להחליף בגדים.'); }
     g.wanted.set(this.alarm ? 3 : 1);
   }
 
@@ -81,8 +82,19 @@ export class Jail {
   interacts() {
     const out = []; const g = this.g, J = this.J;
     for (const c of J.cells) if (!c.door.open) out.push({ x: c.door.x, z: c.door.z, radius: 1.5, label: this.pickT > 0 ? `פורץ את המנעול… ${Math.round(this.pickOf(c) * 100)}%` : 'החזק E: לפרוץ את המנעול', hold: true, cell: c });
-    if (this.imprisoned && !this.story) { const b = J.cells[this.cell].bunk; out.push({ x: b.x, z: b.z, radius: 1.4, label: 'לשכב על הדרגש ולחכות לשחרור', cb: () => this.release() }); }
+    if (this.imprisoned && !this.story) { const b = J.cells[this.cell].bunk; const S = this.g.season?.sentence; out.push({ x: b.x, z: b.z, radius: 1.4, label: S ? `לישון עד הבוקר · יום ${S.served + 1} מתוך ${S.days}` : 'לשכב על הדרגש ולחכות לשחרור', cb: () => (S ? this.sleep() : this.release()) }); }
     return out;
+  }
+  // one night on the bunk = one day of the sentence
+  sleep() {
+    const g = this.g, S = g.season; if (this.alarm) { g.ui.toast('אי אפשר לישון כשהאזעקה צועקת', 'warn'); return; }
+    g.ui.fade(1); g.audio.ui('click');
+    setTimeout(() => {
+      S.advanceToMorning(7); const s = S.sentence; if (!s) { g.ui.fade(0); return; }
+      const goodBehaviour = !this.badMarks; const third = Math.ceil(s.days * 2 / 3);
+      if (s.served >= s.days || (goodBehaviour && s.served >= third)) { this.release(); return; }
+      g.ui.fade(0); g.ui.toast(`🔔 בוקר בכלא 4 · עברו ${s.served} מתוך ${s.days} ימים${goodBehaviour ? ` · שחרור מוקדם אפשרי אחרי ${third}` : ''}`);
+    }, 700);
   }
   pickOf(c) { return c === this.pickCell ? this.pick : 0; }
 
@@ -107,7 +119,7 @@ export class Jail {
       if (this.pickCell !== it.cell) { this.pickCell = it.cell; this.pick = 0; }
       this.pick += dt / 5; this.pickT = 0.6; this.tickT = (this.tickT || 0) - dt; if (this.tickT <= 0) { this.tickT = 0.28; g.audio.pick(); g.police.noise(P.pos.x, P.pos.z, 4, 'pick'); }
       P.crouch = true;
-      if (this.pick >= 1) { g.city.setDoor(it.cell.door, true); g.audio.door('metal'); g.ui.toast('הדלת נפתחה! עכשיו בשקט…'); this.pick = 0; this.onDoorOpen?.(it.cell); }
+      if (this.pick >= 1) { g.city.setDoor(it.cell.door, true); g.audio.door('metal'); g.ui.toast('הדלת נפתחה! עכשיו בשקט…'); this.pick = 0; this.onDoorOpen?.(it.cell); g.season?.onCellOpened(it.cell); if (this.imprisoned) this.badMarks = (this.badMarks || 0) + 1; }
     } else this.pickT = Math.max(0, this.pickT - dt);
     // laundry cart -> truck leaves through the service gate
     if (P.hidden?.laundry && !this.ride && this.truck) { this.ride = { t: 0, phase: 'wait' }; g.ui.toast('שקט… המשאית של המכבסה עומדת לצאת'); }
@@ -121,7 +133,7 @@ export class Jail {
   }
   insideOrOnWall() { const p = this.g.player.pos, R = this.J.inside; return p.x > R.x0 - 1 && p.x < R.x1 + 1 && p.z > R.z0 - 1 && p.z < R.z1 + 1; }
   raiseAlarm(msg) {
-    const g = this.g; if (!this.alarm) { this.alarm = true; g.audio.buzzer(0.15); if (msg) g.ui.toast(msg, 'warn'); }
+    const g = this.g; if (this.imprisoned) this.badMarks = (this.badMarks || 0) + 1; if (!this.alarm) { this.alarm = true; g.audio.buzzer(0.15); if (msg) g.ui.toast(msg, 'warn'); }
     if (g.wanted.stars < 3) g.wanted.set(3);
     const o = g.police.nearestOfficer(g.player.pos, 120); if (o && !g.police.chasing) g.police.startChase(o);
   }

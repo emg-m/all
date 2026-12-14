@@ -122,7 +122,7 @@ export class People {
       this.step(a, a.vx, a.vz, dt);
       const v = Math.hypot(a.vx, a.vz);
       if (faceYaw !== null) a.yaw = dampAngle(a.yaw, faceYaw, 4, dt); else if (v > 0.25) a.yaw = dampAngle(a.yaw, Math.atan2(a.vx, a.vz), 6, dt);
-      an.speed = v; an.phase += dt * (v < 0.1 ? 0 : 2.4 + v * 1.6); an.sit = damp(an.sit, 0, 3, dt);
+      an.speed = v; an.phase += dt * (v < 0.1 ? 0 : 2.4 + v * 1.6); an.sit = damp(an.sit, a.sitting ? 1 : 0, 3, dt);
       if (a.kind === 'idle' && a.talkT < 0) { a.talkT = 3 + this.rnd() * 6; an.cheer = 0.25; }
       a.y = this.city.baseGround(a.x, a.z);
     }

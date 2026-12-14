@@ -174,8 +174,73 @@ table.keys td.k { font-weight: 900; color: #e6c983; white-space: nowrap; directi
 .pm-s { font-size: 11px; opacity: .65; }
 .pm-foot { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 12px; opacity: .5; }
 .howto-panel { width: min(980px, 94vw); }
-.howto-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 10px 0 18px; }
+.howto-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 10px 0 18px; }
 .hw { background: rgba(255,255,255,.06); border-radius: 14px; padding: 14px; font-size: 14px; line-height: 1.5; }
 .hw .hi { font-size: 30px; }
 .hw b { font-size: 16px; }
 .hw p { margin: 6px 0 0; opacity: .9; }
+
+/* ===== season: chip, hero, feed ===== */
+#season-chip { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); background: rgba(10,12,16,.72); border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 4px 14px; font-size: 13px; color: #e9e2cf; white-space: nowrap; }
+#season-chip b { color: #ffd36a; }
+#hero-ind { position: absolute; left: 252px; bottom: 58px; background: rgba(10,12,16,.72); border-radius: 10px; padding: 6px 12px; font-size: 13px; font-weight: 700; color: #fff; }
+#hero-ind span { display: block; font-weight: 400; font-size: 11px; color: #aab; }
+#feed { position: absolute; left: 14px; top: 14px; width: 330px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+#feed .fd { background: rgba(14,32,22,.86); border-right: 4px solid #3fbf6a; border-radius: 8px; padding: 6px 10px; font-size: 13px; color: #e8f4ea; animation: fdin .35s ease-out; transition: opacity 1s; }
+#feed .fd b { color: #8fe3a8; margin-left: 6px; }
+#feed .fd.warn { border-color: #ff5a4a; background: rgba(40,14,12,.88); } #feed .fd.warn b { color: #ff9a8a; }
+#feed .fd.kid { border-color: #ffb03a; } #feed .fd.kid b { color: #ffd07a; }
+#feed .fd.rumor { opacity: .8; border-color: #888; } #feed .fd.op { border-color: #5ab8ff; } #feed .fd.op b { color: #9ad3ff; }
+#feed .fd.old { opacity: 0; }
+@keyframes fdin { from { transform: translateX(-30px); opacity: 0; } to { transform: none; opacity: 1; } }
+.toast.ach { background: linear-gradient(90deg, #6a4a10, #2a1e08); border: 1px solid #ffd36a; color: #ffe9a8; }
+
+/* ===== trial ===== */
+.trial-panel { max-width: 720px; border-color: #c9a24a; background: linear-gradient(180deg, rgba(34,30,22,.97), rgba(18,18,22,.97)); }
+.tr-top { color: #c9a24a; font-size: 13px; letter-spacing: 1px; }
+.tr-intro { color: #ddd; line-height: 1.6; }
+.tr-table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 15px; }
+.tr-table td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.tr-table td.days { text-align: left; color: #ffb36a; font-weight: 800; white-space: nowrap; }
+.tr-table tr.sum td { border-top: 2px solid #c9a24a; font-weight: 900; color: #fff; }
+.tr-table .note { color: #999; font-size: 12px; }
+.tr-record { font-size: 12px; color: #aaa; margin: 6px 0 12px; }
+.tr-q { font-weight: 700; color: #f3e6c4; }
+.tr-opts { display: flex; flex-direction: column; gap: 8px; }
+.tr-opts button { text-align: right; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; }
+.tr-opts button span { font-size: 12px; color: #bbb; font-weight: 400; }
+.tr-opts button.off { opacity: .45; }
+.tr-verdict { text-align: center; font-size: 20px; color: #ddd; margin: 16px 0; }
+.tr-verdict b { font-size: 72px; color: #ff6a4a; line-height: 1.1; }
+.tr-note { font-size: 13px; color: #aaa; line-height: 1.6; }
+
+/* ===== coordinator ===== */
+.coord-panel { width: min(1180px, 96vw); max-width: 96vw; padding: 16px 20px; }
+.coord-head { display: flex; align-items: baseline; gap: 16px; } .coord-head h2 { margin: 0 0 8px; } #coord-sub { color: #ccc; } #coord-sub b { color: #ffd36a; }
+.coord-body { display: flex; gap: 16px; align-items: flex-start; }
+.coord-mapwrap { flex: 0 0 auto; } #coord-map { width: min(620px, 58vh); height: min(620px, 58vh); border-radius: 10px; cursor: crosshair; display: block; }
+.coord-maphint { font-size: 12px; color: #aaa; margin-top: 6px; }
+.coord-side { flex: 1; max-height: 66vh; overflow: auto; font-size: 14px; }
+.coord-side h3 { margin: 10px 0 6px; font-size: 15px; }
+.coord-side .cn { padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.coord-side .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 6px; }
+.coord-side .st { color: #aaa; font-size: 12px; } .coord-side .sub { color: #999; font-size: 12px; }
+.coord-side .raid { color: #ff8a7a; font-size: 12px; margin-top: 4px; }
+.coord-side button { font-size: 12px; padding: 4px 8px; margin-right: 6px; }
+.coord-side button.act { display: block; width: 100%; text-align: right; margin: 4px 0; padding: 7px 10px; font-size: 13px; }
+.coord-side button.act span { color: #aaa; font-size: 11px; } .coord-side button:disabled { opacity: .45; }
+.coord-side .ach { display: flex; flex-wrap: wrap; gap: 4px; } .coord-side .ach span { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.05); color: #777; } .coord-side .ach span.on { color: #ffd36a; background: rgba(255,211,106,.12); }
+
+/* ===== season end ===== */
+.end-panel { text-align: center; max-width: 640px; } .end-grade { font-size: 24px; color: #ffd36a; font-weight: 900; margin-bottom: 14px; }
+.end-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0 16px; }
+.end-grid div { background: rgba(255,255,255,.05); border-radius: 10px; padding: 10px 4px; } .end-grid b { display: block; font-size: 24px; color: #fff; } .end-grid span { font-size: 12px; color: #aaa; }
+/* ===== touch ===== */
+#touch { position: fixed; inset: 0; pointer-events: none; z-index: 30; }
+#touch.hidden { display: none; }
+#touch .t-stick { position: absolute; left: 30px; bottom: 120px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.25); pointer-events: auto; }
+#touch .t-knob { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.35); }
+#touch .t-look { position: absolute; right: 0; top: 0; width: 50%; height: 70%; pointer-events: auto; }
+#touch .t-btns { position: absolute; right: 16px; bottom: 90px; display: grid; grid-template-columns: repeat(4, 62px); gap: 8px; pointer-events: auto; direction: ltr; }
+#touch .t-btns button { height: 52px; border-radius: 14px; background: rgba(20,22,28,.6); border: 1px solid rgba(255,255,255,.3); color: #fff; font-size: 13px; padding: 0; }
+#touch .t-btns button.on { background: rgba(255,211,106,.5); }

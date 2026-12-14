@@ -14,7 +14,7 @@ export class Wanted {
       const t = this.chaseTime; const s = t > 90 ? 5 : t > 60 ? 4 : t > 35 ? 3 : t > 15 ? 2 : 1;
       if (s > this.stars) this.set(s);
     } else {
-      const k = ctx.player.hidden ? (ctx.player.hidden.full ? 1.7 : 1.3) : ctx.crowdDensity >= 4 ? 1.5 : 1;
+      const k = ctx.player.hidden ? (ctx.player.hidden.full ? 1.7 : 1.3) : ctx.player.blend ? 1.6 : ctx.crowdDensity >= 4 ? 1.5 : 1;
       this.unseen += dt * k;
       const loseAt = 6 + this.stars * 2, dropAt = 16 + this.stars * 4;
       if (!this.lost && this.unseen > loseAt) { this.lost = true; P.loseTrack(); }

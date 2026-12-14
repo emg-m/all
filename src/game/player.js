@@ -8,6 +8,8 @@ export const PLAYER_OUTFITS = {
   disguise1: { jacket: 0x3a3a44, trousers: 0x1a1a20, skin: 0xd6a988, hair: 0x2a1d14, hat: 0x3b2e22, shoes: 0x2a1a10, belt: 0x3a3a44, beret: 0, show: { hat: true, beard: true, glasses: false, hair: true, tzitzit: false, coat: true, cuffL: true, cuffR: true } },
   disguise2: { jacket: 0x2b3a52, trousers: 0x22252c, skin: 0xd6a988, hair: 0x2a1d14, hat: 0x1d1d1d, shoes: 0x111111, belt: 0x2b3a52, beret: 0, show: { hat: true, beard: true, glasses: true, hair: true, tzitzit: false, cuffL: true, cuffR: true } },
   prisoner: { jacket: 0x3a4a63, trousers: 0x3a4a63, skin: 0xd6a988, hair: 0x2a1d14, hat: 0x101010, shoes: 0x1a1a1a, belt: 0x3a4a63, beret: 0, show: { hat: false, kippa: true, beard: true, glasses: true, hair: true, tzitzit: true } },
+  driver: { jacket: 0xd8d6cf, trousers: 0x1c1c22, skin: 0xcf9f7c, hair: 0x9a9a9a, hat: 0x101012, shoes: 0x111111, belt: 0x1c1c22, beret: 0, show: { hat: false, kippa: true, beard: true, glasses: true, hair: true, tzitzit: true, cuffL: true, cuffR: true } },
+  purim: { jacket: 0xb8302a, trousers: 0x2a2a6a, skin: 0xd6a988, hair: 0x2a1d14, hat: 0xd4a020, shoes: 0x2a1a10, belt: 0xd4a020, beret: 0, show: { hat: true, beard: true, glasses: false, hair: true, tzitzit: false, coat: true, cuffL: true, cuffR: true } },
   disguise3: { jacket: 0x4a3b2c, trousers: 0x2a2622, skin: 0xd6a988, hair: 0x2a1d14, hat: 0x111111, shoes: 0x111111, belt: 0x4a3b2c, beret: 0, show: { hat: false, beard: true, glasses: false, hair: true, tzitzit: false, coat: true, cuffL: true, cuffR: true } },
 };
 
@@ -83,10 +85,10 @@ export class Player {
     const wantSprint = active && inp.down('sprint') && (ax.x || ax.y) && !this.exhausted;
     if (wantSprint && this.crouch) this.crouch = false;
     // stamina
-    if (wantSprint) { this.stamina -= dt * (this.boost > 0 ? 0.025 : 0.05); if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; } }
+    if (wantSprint) { this.stamina -= dt * (this.boost > 0 ? 0.025 : 0.05) * (this.staminaMul || 1); if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; } }
     else { this.stamina = Math.min(1, this.stamina + dt * (this.speed < 0.5 ? 0.3 : 0.2)); if (this.exhausted && this.stamina > 0.2) this.exhausted = false; }
     this.sprinting = wantSprint;
-    const maxSp = (this.crouch ? 3.0 : wantSprint ? 10.5 : this.exhausted ? 4.6 : 5.8) * (this.boost > 0 ? 1.15 : 1);
+    const maxSp = this.blend?.kind === 'carry' ? 2.4 : (this.crouch ? 3.0 : wantSprint ? 10.5 : this.exhausted ? 4.6 : 5.8) * (this.boost > 0 ? 1.15 : 1);
     // desired velocity relative to camera
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw); const rx = -fz, rz = fx;
     let dx = fx * ax.y + rx * ax.x, dz = fz * ax.y + rz * ax.x; const l = Math.hypot(dx, dz); if (l > 1) { dx /= l; dz /= l; }
