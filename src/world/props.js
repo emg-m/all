@@ -9,16 +9,58 @@ const B = (w, h, d, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const g = 
 const C = (rt, rb, h, x = 0, y = 0, z = 0, seg = 10, rx = 0, rz = 0) => { const g = new THREE.CylinderGeometry(rt, rb, h, seg); if (rx || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, 0, rz))); g.translate(x, y, z); return g; };
 const merge = arr => { const g = mergeGeometries(arr.map(a => a.index ? a.toNonIndexed() : a)); g.computeBoundingSphere(); return g; };
 
+let _leaf = {};
+function leafTex(dense = false) {
+  if (_leaf[dense]) return _leaf[dense];
+  const S = 256, c = canvas(S, S), x = c.getContext('2d'); const r = mulberry32(dense ? 9 : 7);
+  if (dense) { x.fillStyle = '#5b6f4e'; x.fillRect(0, 0, S, S); }
+  // bark stripe at (0,0) used by branches
+  x.fillStyle = '#4a3a2a'; x.fillRect(0, 0, 12, 12);
+  const n = dense ? 2600 : 1500;
+  for (let i = 0; i < n; i++) {
+    let px, py; if (dense) { px = r() * S; py = r() * S; } else { const a = r() * 6.28, d = Math.sqrt(r()) * S * 0.47; px = S / 2 + Math.cos(a) * d; py = S / 2 + Math.sin(a) * d; }
+    if (!dense && px < 16 && py < 16) continue;
+    const l = 55 + r() * 70; x.fillStyle = `rgb(${l * 0.82 | 0},${l * 1.15 | 0},${l * 0.62 | 0})`;
+    x.save(); x.translate(px, py); x.rotate(r() * 6.28); x.beginPath(); x.ellipse(0, 0, 2 + r() * 3.5, 1.1 + r() * 1.6, 0, 0, 6.28); x.fill(); x.restore();
+  }
+  const t = toTex(c); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; if (dense) t.wrapS = t.wrapT = THREE.RepeatWrapping; return (_leaf[dense] = t);
+}
+
 export function buildPropLibrary() {
   const L = {};
   // --- geometries ---
   L.lampPole = merge([C(0.07, 0.11, 6, 0, 3, 0, 8), C(0.05, 0.05, 1.6, 0.0, 5.95, 0.75, 6, Math.PI / 2), B(0.5, 0.12, 0.28, 0, 5.9, 1.5)]);
   L.lampHead = B(0.42, 0.04, 0.22, 0, 5.83, 1.5);
   L.trunk = merge([C(0.14, 0.22, 3.2, 0, 1.6, 0, 7)]);
-  const canopy = new THREE.IcosahedronGeometry(2.2, 2); const pa = canopy.attributes.position; const rnd = mulberry32(3);
-  for (let i = 0; i < pa.count; i++) { const k = 0.8 + rnd() * 0.35; pa.setXYZ(i, pa.getX(i) * k, pa.getY(i) * k * 0.85, pa.getZ(i) * k); }
-  canopy.computeVertexNormals(); canopy.translate(0, 4.2, 0); L.canopy = canopy;
-  L.cypress = (() => { const g = new THREE.ConeGeometry(1.0, 7, 9, 3); g.translate(0, 4.5, 0); return g; })();
+  // realistic canopy: inner shaded core + many alpha-tested leaf cards with normals bent outward (soft foliage lighting)
+  L.canopy = (() => {
+    const rnd = mulberry32(3); const parts = [];
+    const core = new THREE.IcosahedronGeometry(1.55, 1); const ca = core.attributes.position;
+    for (let i = 0; i < ca.count; i++) { const k = 0.85 + rnd() * 0.25; ca.setXYZ(i, ca.getX(i) * k, ca.getY(i) * k * 0.8, ca.getZ(i) * k); }
+    core.computeVertexNormals(); core.translate(0, 4.2, 0);
+    // map the core onto the dense centre of the leaf texture
+    const cuv = new Float32Array(ca.count * 2); for (let i = 0; i < ca.count; i++) { cuv[i * 2] = 0.45 + rnd() * 0.1; cuv[i * 2 + 1] = 0.45 + rnd() * 0.1; } core.setAttribute('uv', new THREE.BufferAttribute(cuv, 2));
+    parts.push(core);
+    const N = 46;
+    for (let i = 0; i < N; i++) {
+      const y = 1 - (i + 0.5) / N * 1.7; const rr = Math.sqrt(Math.max(0, 1 - y * y)); const th = i * 2.39996;
+      const dir = new THREE.Vector3(Math.cos(th) * rr, y * 0.8, Math.sin(th) * rr).normalize();
+      const sz = 1.5 + rnd() * 0.9; const q = new THREE.PlaneGeometry(sz, sz);
+      const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), dir.clone().add(new THREE.Vector3((rnd() - 0.5) * 0.8, (rnd() - 0.2) * 0.8, (rnd() - 0.5) * 0.8)), new THREE.Vector3(0, 1, 0));
+      q.applyMatrix4(new THREE.Matrix4().makeRotationZ(rnd() * 6.28)); q.applyMatrix4(m);
+      const c = dir.clone().multiplyScalar(1.75 + rnd() * 0.45); q.translate(c.x, 4.2 + c.y * 0.85, c.z);
+      // outward normals from canopy centre
+      const pa = q.attributes.position, na = q.attributes.normal; for (let k = 0; k < pa.count; k++) { const v = new THREE.Vector3(pa.getX(k), pa.getY(k) - 4.2, pa.getZ(k)).normalize(); na.setXYZ(k, v.x, v.y, v.z); }
+      parts.push(q);
+    }
+    // a few branches reaching into the crown
+    for (let b = 0; b < 4; b++) { const a = b * 1.6 + 0.4; const g = new THREE.CylinderGeometry(0.04, 0.09, 1.9, 5); g.translate(0, 0.95, 0); g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(Math.cos(a) * 0.75, 0, Math.sin(a) * 0.75))); g.translate(0, 2.7, 0);
+      const ua = new Float32Array(g.attributes.position.count * 2).fill(0.02); g.setAttribute('uv', new THREE.BufferAttribute(ua, 2)); parts.push(g); }
+    return merge(parts);
+  })();
+  L.cypress = (() => { const g = new THREE.ConeGeometry(1.0, 7, 14, 10); const pa = g.attributes.position, uv = g.attributes.uv; const rn = mulberry32(5);
+    for (let i = 0; i < pa.count; i++) { const y = pa.getY(i); const bulge = 1 + Math.sin((y + 3.5) / 7 * Math.PI) * 0.35; const k = (0.85 + rn() * 0.3) * bulge; pa.setX(i, pa.getX(i) * k); pa.setZ(i, pa.getZ(i) * k); uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 5); }
+    g.computeVertexNormals(); g.translate(0, 4.5, 0); return g; })();
   L.carBody = merge([B(1.8, 0.62, 4.2, 0, 0.55, 0), B(1.7, 0.18, 1.0, 0, 0.95, 1.55), B(1.7, 0.18, 0.8, 0, 0.95, -1.65)]);
   L.carCabin = merge([B(1.6, 0.55, 2.1, 0, 1.13, -0.15)]);
   L.wheels = merge([[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.35], [0.82, -1.35]].map(([x, z]) => C(0.33, 0.33, 0.24, x, 0.33, z, 12, 0, Math.PI / 2)));
@@ -58,8 +100,8 @@ export function buildPropLibrary() {
     metalLight: new THREE.MeshStandardMaterial({ color: 0xb8bcbf, metalness: 0.8, roughness: 0.35 }),
     lampHead: new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xffd08a, emissiveIntensity: 0 }),
     trunk: new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 }),
-    canopy: new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.9, flatShading: true }),
-    cypress: new THREE.MeshStandardMaterial({ color: 0x2f4f2c, roughness: 0.95, flatShading: true }),
+    canopy: new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.85, map: leafTex(), alphaTest: 0.45, side: THREE.DoubleSide, envMapIntensity: 0.4 }),
+    cypress: new THREE.MeshStandardMaterial({ color: 0x9aae8c, roughness: 0.95, map: leafTex(true), envMapIntensity: 0.15 }),
     carPaint: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.55, roughness: 0.32 }),
     glass: new THREE.MeshStandardMaterial({ color: 0x1b2229, metalness: 0.9, roughness: 0.08 }),
     tire: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 }),

@@ -83,27 +83,29 @@ export class Player {
     const wantSprint = active && inp.down('sprint') && (ax.x || ax.y) && !this.exhausted;
     if (wantSprint && this.crouch) this.crouch = false;
     // stamina
-    if (wantSprint) { this.stamina -= dt * (this.boost > 0 ? 0.04 : 0.1); if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; } }
-    else { this.stamina = Math.min(1, this.stamina + dt * (this.speed < 0.5 ? 0.22 : 0.14)); if (this.exhausted && this.stamina > 0.3) this.exhausted = false; }
+    if (wantSprint) { this.stamina -= dt * (this.boost > 0 ? 0.025 : 0.05); if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; } }
+    else { this.stamina = Math.min(1, this.stamina + dt * (this.speed < 0.5 ? 0.3 : 0.2)); if (this.exhausted && this.stamina > 0.2) this.exhausted = false; }
     this.sprinting = wantSprint;
-    const maxSp = (this.crouch ? 2.3 : wantSprint ? 8.4 : 4.4) * (this.boost > 0 ? 1.18 : 1);
+    const maxSp = (this.crouch ? 3.0 : wantSprint ? 10.5 : this.exhausted ? 4.6 : 5.8) * (this.boost > 0 ? 1.15 : 1);
     // desired velocity relative to camera
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw); const rx = -fz, rz = fx;
     let dx = fx * ax.y + rx * ax.x, dz = fz * ax.y + rz * ax.x; const l = Math.hypot(dx, dz); if (l > 1) { dx /= l; dz /= l; }
-    const accel = this.onGround ? 12 : 3;
+    const accel = this.onGround ? 16 : 3;
     this.vel.x = damp(this.vel.x, dx * maxSp, accel, dt); this.vel.z = damp(this.vel.z, dz * maxSp, accel, dt);
     const hs = Math.hypot(this.vel.x, this.vel.z); this.speed = hs;
-    if (hs > 0.2) this.yaw = dampAngle(this.yaw, Math.atan2(this.vel.x, this.vel.z), 12, dt);
+    if (hs > 0.2) this.yaw = dampAngle(this.yaw, Math.atan2(this.vel.x, this.vel.z), 16, dt);
 
     // jump / mantle
     if (active && inp.hit('jump') && this.onGround) {
-      const m = this.findMantle(); if (m) { this.mantle = m; return; }
+      const m = this.findMantle(); if (m && m.h < 1.45) { this.mantle = m; return; }
       this.vel.y = 5.8; this.onGround = false; this.crouch = false;
     }
     this.vel.y -= 18 * dt;
     // integrate with collision
-    const nx = p.x + this.vel.x * dt, nz = p.z + this.vel.z * dt;
+    const nx = p.x + this.vel.x * dt, nz = p.z + this.vel.z * dt; const bx = p.x, bz = p.z;
     p.x = nx; p.z = nz; this.collide();
+    // parkour: running into a low wall/obstacle vaults over it automatically
+    if (active && this.onGround && (ax.x || ax.y) && hs > 3 && Math.hypot(p.x - bx, p.z - bz) < hs * dt * 0.35) { this.blockT = (this.blockT || 0) + dt; if (this.blockT > 0.12) { this.blockT = 0; const m = this.findMantle(); if (m && m.h < 1.45) { this.mantle = m; return; } } } else this.blockT = 0;
     p.y += this.vel.y * dt;
     const g = city.groundAt(p.x, p.z, p.y + 0.05, this.radius);
     // ceiling (e.g. jumping under balconies) - ignore; ground
@@ -116,7 +118,7 @@ export class Player {
     // noise + footsteps
     if (this.onGround && hs > 0.3) {
       this.noise = Math.max(this.noise, this.crouch ? 1.2 : wantSprint ? 16 : 6);
-      this.stepAcc += hs * dt; const stride = this.crouch ? 0.65 : wantSprint ? 1.75 : 0.95;
+      this.stepAcc += hs * dt; const stride = this.crouch ? 0.7 : wantSprint ? 1.95 : 1.1;
       if (this.stepAcc > stride) { this.stepAcc = 0; this.events.step?.(this.surface(), wantSprint ? 1 : this.crouch ? 0.25 : 0.55); }
     }
     this.finishAnim(dt);
@@ -147,7 +149,7 @@ export class Player {
     if (h > 0.55 && h < 2.05) {
       // need headroom
       if (this.city.solidAt(tx, top + 1.0, tz)) return null;
-      return { t: 0, from: p.clone(), to: new THREE.Vector3(tx + fx * 0.2, top, tz + fz * 0.2), dur: 0.35 + h * 0.2 };
+      return { t: 0, from: p.clone(), to: new THREE.Vector3(tx + fx * 0.2, top, tz + fz * 0.2), dur: 0.28 + h * 0.16, h, sp: Math.hypot(this.vel.x, this.vel.z) };
     }
     return null;
   }
@@ -156,7 +158,7 @@ export class Player {
     const up = Math.min(1, t * 1.6), fw = Math.max(0, (t - 0.4) / 0.6);
     this.pos.set(m.from.x + (m.to.x - m.from.x) * fw, m.from.y + (m.to.y - m.from.y) * up, m.from.z + (m.to.z - m.from.z) * fw);
     this.anim.climb = 1 - fw; this.anim.phase += dt * 10; this.speed = 0;
-    if (t >= 1) { this.mantle = null; this.onGround = true; this.vel.set(0, 0, 0); this.anim.climb = 0; }
+    if (t >= 1) { const ks = Math.min(m.sp || 0, 8); this.mantle = null; this.onGround = true; this.vel.set(Math.sin(this.yaw) * ks, 0, Math.cos(this.yaw) * ks); this.anim.climb = 0; }
   }
   updateLadder(dt, active) {
     const l = this.ladder; const ax = active ? this.input.moveAxis() : { x: 0, y: 0 };

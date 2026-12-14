@@ -10,7 +10,7 @@ const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3
 export class CameraRig {
   constructor(camera, city) {
     this.cam = camera; this.city = city; this.mode = 'third';
-    this.yaw = 0; this.pitch = -0.15; this.dist = 3.8; this.curDist = 3.8;
+    this.yaw = 0; this.pitch = -0.15; this.dist = 4.3; this.curDist = 4.3;
     this.blend = 1; this.fromPos = new THREE.Vector3(); this.fromQuat = new THREE.Quaternion();
     this.cinePos = new THREE.Vector3(); this.cineYaw = 0; this.cinePitch = 0;
     this.shake = 0; this.fov = 62; this.targetFov = 62;
@@ -58,21 +58,33 @@ export class CameraRig {
       if (this.lookIdle > 1.0) { this.yaw = dampAngle(this.yaw, veh.yaw + Math.PI, 3, dt); this.pitch = damp(this.pitch, -0.05, 2, dt); }
       const e = new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'); quat.setFromEuler(e); player.char.setHeadVisible(false);
     } else if (this.mode === 'third') {
-      const pivot = _t.set(p.x, p.y + head, p.z);
+      // on-foot comfort: gently swing behind the player while running and the mouse is idle; speed FOV kick
+      const sp2 = player.speed || 0;
+      if (this.lookIdle > 1.2 && sp2 > 2.5 && !player.mantle && !player.ladder) {
+        const behind = player.yaw + Math.PI; let dy = ((behind - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+        if (Math.abs(dy) < 2.4) { this.yaw = dampAngle(this.yaw, behind, 0.9 + sp2 * 0.12, dt); this.pitch = damp(this.pitch, -0.12, 0.8, dt); }
+      }
+      // smoothed pivot removes jitter from steps/vaults
+      if (!this.pv) this.pv = new THREE.Vector3(p.x, p.y + head, p.z);
+      this.pv.x = p.x; this.pv.z = p.z; this.pv.y = damp(this.pv.y, p.y + head, 12, dt); if (Math.abs(this.pv.y - (p.y + head)) > 2) this.pv.y = p.y + head;
+      const pivot = _t.copy(this.pv);
       const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
       _d.set(Math.sin(this.yaw) * cp, -sp, Math.cos(this.yaw) * cp); // from pivot backwards (camera looks along -_d)
       const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-      const shoulder = 0.55 * (this.curDist / 3.8);
+      const shoulder = 0.45 * Math.min(1, this.curDist / 3.8);
       const desired = pivot.clone().addScaledVector(right, shoulder);
       // collision: from pivot (shifted) backwards
       const want = this.dist * (opts.zoomOut || 1);
       const hit = this.city.raycast(desired, _d, want + 0.3);
-      const d = Math.max(0.6, hit - 0.3);
-      this.curDist = d < this.curDist ? d : damp(this.curDist, d, 4, dt);
+      const d = Math.max(0.6, hit - 0.35);
+      this.curDist = d < this.curDist ? damp(this.curDist, d, 25, dt) : damp(this.curDist, d, 3, dt);
       pos.copy(desired).addScaledVector(_d, this.curDist);
+      // squeezed against a wall: rise over the shoulder instead of sinking into the body
+      const squeeze = clamp(1 - this.curDist / Math.max(1, want), 0, 1); pos.y += squeeze * 0.55;
       if (pos.y < 0.3) pos.y = 0.3;
       _m.lookAt(pos, desired.clone().addScaledVector(_d, -10), _up); quat.setFromRotationMatrix(_m);
       player.char.setHeadVisible(this.curDist > 0.9);
+      if (!player.hidden && !player.boarded) { const vis = this.curDist > 0.62; if (!vis) this._hidBody = true; if (vis && this._hidBody) this._hidBody = false; player.char.root.visible = vis; }
     } else if (this.mode === 'first') {
       const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
       pos.set(p.x, p.y + head + 0.08, p.z).addScaledVector(fwd, -0.12);
@@ -92,6 +104,7 @@ export class CameraRig {
       this.cinePos.y = clamp(this.cinePos.y, 0.5, 160);
       pos.copy(this.cinePos); player.char.setHeadVisible(true);
     }
+    if ((this.mode !== 'third' || veh) && this._hidBody) { this._hidBody = false; if (!player.hidden && !player.boarded && !veh) player.char.root.visible = true; }
     // shake
     if (this.shake > 0) { pos.x += (Math.random() - 0.5) * this.shake * 0.1; pos.y += (Math.random() - 0.5) * this.shake * 0.1; this.shake = Math.max(0, this.shake - dt * 3); }
     // blend between modes

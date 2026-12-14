@@ -300,14 +300,14 @@ export class Police {
         if (d < 10 && this.nav.lineFree(o.x, o.z, P.x, P.z)) { mx = (P.x - o.x) / d; mz = (P.z - o.z) / d; }
         else if (this.flow.valid && this.lastSeen) { const dir = this.flow.dir(o.x, o.z, this._dir || (this._dir = { x: 0, z: 0 })); if (dir) { mx = dir.x; mz = dir.z; } }
         if (!this.anySees && this.lastSeen) { // run to last seen
-          if (this.moveTo(o, this.lastSeen.x, this.lastSeen.z, 5.0, dt, ctx)) { o.state = 'search'; o.searchT = 15; o.target = null; }
+          if (this.moveTo(o, this.lastSeen.x, this.lastSeen.z, 6.6, dt, ctx)) { o.state = 'search'; o.searchT = 15; o.target = null; }
         } else if (mx || mz) this.steer(o, mx, mz, d < 3 ? 4.2 : 5.5, dt, ctx);
-        else this.moveTo(o, P.x, P.z, 5.5, dt, ctx);
+        else this.moveTo(o, P.x, P.z, 7.2, dt, ctx);
         break;
       }
       case 'search': {
         o.searchT -= dt;
-        if (!o.target || this.moveTo(o, o.target.x, o.target.z, o.rush ? 4.6 : 2.6, dt, ctx)) {
+        if (!o.target || this.moveTo(o, o.target.x, o.target.z, o.rush ? 5.8 : 2.8, dt, ctx)) {
           o.rush = false;
           const base = this.lastSeen || o.home; let tries = 0;
           do { o.target = { x: base.x + (this.rnd() - 0.5) * 36, z: base.z + (this.rnd() - 0.5) * 36 }; } while (!this.city.navFree(o.target.x, o.target.z) && ++tries < 10);

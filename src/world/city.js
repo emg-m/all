@@ -436,7 +436,7 @@ export class City {
     const s = 0.8 + this.rnd() * 0.5;
     this.inst(x, z, 'trunk').add(x, 0.12, z, this.rnd() * 6, s, s, s);
     if (cypress) this.inst(x, z, 'cypress').add(x, 0.12, z, 0, s, s, s);
-    else this.inst(x, z, 'canopy').add(x, 0.12, z, this.rnd() * 6, s, s, s, ['#4f7a3a', '#5d8a40', '#476e34', '#6a8a45'][Math.floor(this.rnd() * 4)]);
+    else this.inst(x, z, 'canopy').add(x, 0.12, z, this.rnd() * 6, s, s, s, ['#d8e6c4', '#e8f0cc', '#c4d6b0', '#f0eec0'][Math.floor(this.rnd() * 4)]);
     this.addCollider(x - 0.25, x + 0.25, 0, 3, z - 0.25, z + 0.25, { nav: false, opaque: false });
     this.trees.push({ x, z });
   }
@@ -491,7 +491,7 @@ export class City {
     this.landmarks.park = { x: cx, z: cz + 11, name: LANDMARK_NAMES.park };
     // bushes as hiding spots
     for (const [dx, dz] of [[-20, -20], [20, -22], [-22, 20]]) this.hideSpots.push({ x: cx + dx, z: cz + dz, type: 'bush', label: 'בין השיחים', full: false, ry: 0 });
-    for (const [dx, dz] of [[-20, -20], [20, -22], [-22, 20]]) for (let k = 0; k < 5; k++) { const x = cx + dx + (r() - 0.5) * 4, z = cz + dz + (r() - 0.5) * 4; this.inst(x, z, 'canopy').add(x, -3.2, z, r() * 6, 0.7, 0.75, 0.7, '#3f6a32'); }
+    for (const [dx, dz] of [[-20, -20], [20, -22], [-22, 20]]) for (let k = 0; k < 5; k++) { const x = cx + dx + (r() - 0.5) * 4, z = cz + dz + (r() - 0.5) * 4; this.inst(x, z, 'canopy').add(x, -3.2, z, r() * 6, 0.7, 0.75, 0.7, '#b0c8a0'); }
     this.patrolLoops.push(this.blockLoop(b));
   }
 
@@ -643,7 +643,7 @@ export class City {
     // floodlights (lamps inside base)
     for (const [x, z] of [[b.x0 + 4, b.z1 - 4], [b.x1 - 4, b.z0 + 4], [b.cx, b.cz]]) { this.lamps.push({ x, z, ry: Math.PI / 4 }); this.inst(x, z, 'lampPole').add(x, 0.15, z, Math.PI / 4); this.inst(x, z, 'lampHead').add(x, 0.15, z, Math.PI / 4); }
     // bushes outside the hole
-    for (let k = 0; k < 6; k++) { const x = fx[0] + 1 + (r() - 0.3) * 6, z = fz[0] - 3 - r() * 3; this.inst(x, z, 'canopy').add(x, -3.3, z, r() * 6, 0.8, 0.8, 0.8, '#3f6a32'); }
+    for (let k = 0; k < 6; k++) { const x = fx[0] + 1 + (r() - 0.3) * 6, z = fz[0] - 3 - r() * 3; this.inst(x, z, 'canopy').add(x, -3.3, z, r() * 6, 0.8, 0.8, 0.8, '#b0c8a0'); }
     this.hideSpots.push({ x: fx[0] + 2, z: fz[0] - 3.5, type: 'bush', label: 'בין השיחים', full: false, ry: 0 });
     this.hideSpots.push({ x: OF.x0 - 1.5, z: OF.z0 - 1.5, type: 'bin', label: 'מאחורי המחסן', full: false, ry: 0 });
     this.baseLoop = [{ x: b.x0 + 8, z: b.z0 + 24 }, { x: b.x1 - 8, z: b.z0 + 24 }, { x: b.x1 - 8, z: b.z1 - 8 }, { x: b.x0 + 30, z: b.z1 - 8 }];

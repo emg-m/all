@@ -282,7 +282,7 @@ export function makeRust(seed) {
 
 export function makeGrass(seed) {
   const W = 256, H = 256; const N = makeNoise2D(seed); const c = canvas(W, H);
-  pixels(c, (x, y, o) => { const n = N.fbm(x / 10, y / 10, 5), f = N.noise(x * 1.3, y * 1.3); const t = 0.55 + n * 0.45 + f * 0.15; const dry = N.fbm(x / 50, y / 50, 3) > 0.55; o[0] = (dry ? 120 : 60) * t; o[1] = (dry ? 115 : 105) * t; o[2] = (dry ? 60 : 45) * t; });
+  pixels(c, (x, y, o) => { const n = N.fbm(x / 10, y / 10, 5), f = N.noise(x * 1.3, y * 1.3); const t = 0.55 + n * 0.45 + f * 0.15; const dv = N.fbm(x / 50, y / 50, 3); const d = Math.min(1, Math.max(0, (dv - 0.5) / 0.2)) * 0.6; const blade = N.noise(x * 3.1, y * 0.7) * 0.18; const tt = t + blade; o[0] = (58 + d * 52) * tt; o[1] = (100 + d * 8) * tt; o[2] = (42 + d * 14) * tt; });
   return { map: toTex(c) };
 }
 

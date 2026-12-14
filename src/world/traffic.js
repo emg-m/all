@@ -12,13 +12,25 @@ const merge = a => { const g = mergeGeometries(a.filter(Boolean).map(ni)); g.com
 const box = (w, h, d, x, y, z) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return g; };
 const cyl = (r, h, x, y, z, seg = 10) => { const g = new THREE.CylinderGeometry(r, r, h, seg); g.translate(x, y, z); return g; };
 const xcyl = (r, h, x, y, z, seg = 10) => { const g = new THREE.CylinderGeometry(r, r, h, seg); g.rotateZ(Math.PI / 2); g.translate(x, y, z); return g; };
-const wheel = (x, z, r = 0.34, w = 0.24) => { const g = new THREE.CylinderGeometry(r, r, w, 16); g.rotateZ(Math.PI / 2); g.translate(x, r, z); return g; };
-const rim = (x, z, r = 0.34, w = 0.24) => { const g = new THREE.CylinderGeometry(r * 0.58, r * 0.58, w + 0.02, 10); g.rotateZ(Math.PI / 2); g.translate(x, r, z); return g; };
+const wheel = (x, z, r = 0.34, w = 0.24) => { const g = new THREE.CylinderGeometry(r, r, w, 24); g.rotateZ(Math.PI / 2); g.translate(x, r, z); return g; };
+const rim = (x, z, r = 0.34, w = 0.24) => { const g = new THREE.CylinderGeometry(r * 0.6, r * 0.6, w + 0.02, 5 * 4); g.rotateZ(Math.PI / 2); g.translate(x, r, z); return g; };
 // side profile [z, y] extruded across the width (x)
 function profile(pts, width, bevel = 0.05) {
   const sh = new THREE.Shape(); pts.forEach(([z, y], i) => (i ? sh.lineTo(z, y) : sh.moveTo(z, y)));
-  const g = new THREE.ExtrudeGeometry(sh, { depth: width - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 1 });
+  const g = new THREE.ExtrudeGeometry(sh, { depth: width - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 1 });
   g.rotateY(-Math.PI / 2); g.translate(width / 2 - bevel, 0, 0); return g;
+}
+// real cars are not boxes: the greenhouse leans inward (tumblehome) and the nose/tail are rounded in plan
+function sculpt(g, L, beltY = 0.85) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    let k = 1; if (y > beltY) k -= Math.min(0.2, (y - beltY) * 0.3);
+    const e = Math.max(0, Math.abs(z) - (L - 0.55)) / 0.55; k *= 1 - e * e * 0.09;
+    if (y < 0.5) k *= 1 - (0.5 - y) * 0.06;
+    p.setX(i, x * k);
+  }
+  g.computeVertexNormals(); return g;
 }
 
 // vehicle catalogue (player-facing names in Hebrew)
@@ -96,11 +108,18 @@ function vehicleGeometry(type) {
     wl = wheelsAt(2.4, -2.1, 0.45, 0.32);
   }
   const r = type === 'truck' ? 0.45 : type === 'pickup' ? 0.38 : type === 'van' ? 0.36 : 0.33, w = type === 'truck' ? 0.32 : 0.24;
+  if (type !== 'truck') { body = body.map(g => sculpt(g, L)); glass = glass.map(g => g.type === 'BoxGeometry' ? g : sculpt(g, L)); }
   trim.push(box(W * 0.94, 0.16, 0.16, 0, 0.42, L), box(W * 0.94, 0.16, 0.16, 0, 0.42, -L)); // bumpers
+  // details: side sills, door seams, mirrors, grille, wheel-arch shadows
+  const mirY = type === 'van' ? 1.35 : type === 'pickup' ? 1.12 : 1.02, mirZ = type === 'van' ? 1.75 : type === 'pickup' ? 1.2 : type === 'hatch' ? 0.75 : 0.85;
+  trim.push(box(0.03, 0.1, T.len * 0.55, -W / 2 + 0.01, 0.4, 0), box(0.03, 0.1, T.len * 0.55, W / 2 - 0.01, 0.4, 0));
+  for (const sx of [-1, 1]) { trim.push(box(0.2, 0.12, 0.1, sx * (W / 2 + 0.07), mirY, mirZ), box(0.012, 0.5, 0.012, sx * (W / 2 - 0.005), 0.72, type === 'hatch' ? -0.15 : -0.05)); if (type !== 'truck') trim.push(box(0.04, 0.02, 0.14, sx * (W / 2 - 0.005), 0.78, 0.35), box(0.04, 0.02, 0.14, sx * (W / 2 - 0.005), 0.78, -0.75)); }
+  trim.push(box(W * 0.5, 0.14, 0.03, 0, 0.62, L + 0.02));
   return {
     body: merge(body), glass: merge(glass), trim: merge(trim),
     wheels: merge(wl.map(([x, z]) => wheel(x, z, r, w))), rims: merge(wl.map(([x, z]) => rim(x, z, r, w))),
     front: merge([box(0.32, 0.12, 0.05, -W / 2 + 0.32, type === 'truck' ? 0.8 : 0.72, L + 0.02), box(0.32, 0.12, 0.05, W / 2 - 0.32, type === 'truck' ? 0.8 : 0.72, L + 0.02)]),
+    plates: merge([box(0.52, 0.12, 0.02, 0, 0.42, L + 0.09), box(0.52, 0.12, 0.02, 0, 0.6, -L - 0.03)]),
     rear: merge([box(0.25, 0.14, 0.05, -W / 2 + 0.25, 0.82, -L - 0.02), box(0.25, 0.14, 0.05, W / 2 - 0.25, 0.82, -L - 0.02)]) };
 }
 
@@ -113,7 +132,8 @@ export class Traffic {
     this.scene = scene; this.city = city; this.vehicles = []; this.rnd = mulberry32(31);
     this.geo = {}; for (const k of Object.keys(VTYPES)) this.geo[k] = vehicleGeometry(k);
     this.mat = {
-      glass: new THREE.MeshStandardMaterial({ color: 0x18222c, metalness: 0.9, roughness: 0.06 }),
+      glass: new THREE.MeshPhysicalMaterial({ color: 0x0b1117, metalness: 0.1, roughness: 0.04, envMapIntensity: 2.2, clearcoat: 1 }),
+      plate: new THREE.MeshStandardMaterial({ color: 0xf2c80f, roughness: 0.5 }),
       tire: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.85 }),
       rim: new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 0.9, roughness: 0.3 }),
       trim: new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.55, metalness: 0.3 }),
@@ -134,12 +154,12 @@ export class Traffic {
     this.onSpawnOpen = null; // (vehicle) => rider agent
   }
 
-  paint(color) { return this.paints[color] || (this.paints[color] = new THREE.MeshStandardMaterial({ color, metalness: 0.6, roughness: 0.28 })); }
+  paint(color) { return this.paints[color] || (this.paints[color] = new THREE.MeshPhysicalMaterial({ color, metalness: 0.45, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.1 })); }
 
   makeMesh(type, color) {
     const G = this.geo[type]; const g = new THREE.Group();
     const paint = type === 'jeep' ? this.mat.jeep : type === 'bus' ? this.mat.bus[1] : this.paint(color);
-    const parts = [[G.body, paint], [G.glass, this.mat.glass], [G.trim, type === 'taxi' ? null : this.mat.trim], [G.wheels, this.mat.tire], [G.rims, this.mat.rim], [G.front, this.mat.head], [G.rear, this.mat.tail]];
+    const parts = [[G.body, paint], [G.glass, this.mat.glass], [G.trim, type === 'taxi' ? null : this.mat.trim], [G.wheels, this.mat.tire], [G.rims, this.mat.rim], [G.front, this.mat.head], [G.rear, this.mat.tail], [G.plates, this.mat.plate]];
     if (type === 'jeep') parts.push([G.bar, this.mat.barBlue], [G.bar2, this.mat.barRed]);
     for (const [geo, m] of parts) { if (!geo) continue; const mesh = new THREE.Mesh(geo, m || this.mat.trim); mesh.castShadow = type !== 'bicycle'; mesh.receiveShadow = true; g.add(mesh); }
     if (type === 'bus') for (const s of [-1, 1]) { const d = new THREE.Mesh(this.busDecal, this.mat.bus[0]); d.position.set(s * 1.26, 1.75, 0); d.rotation.y = s * Math.PI / 2; g.add(d); }

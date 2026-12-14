@@ -400,7 +400,7 @@ export class Game {
   // ---------- interactions ----------
   gatherInteract() {
     const p = this.player.pos; let best = null, bd = 1e9;
-    const consider = (it, cb) => { const d = Math.hypot(it.x - p.x, it.z - p.z); if (d < (it.radius || 2) && d < bd) { bd = d; best = { ...it, cb }; } };
+    const consider = (it, cb) => { const d = Math.hypot(it.x - p.x, it.z - p.z); if (d < (it.radius || 2) * 1.35 + 0.3 && d < bd) { bd = d; best = { ...it, cb }; } };
     const m = this.mission; const st = m && m.steps && m.steps[m.stepIdx];
     if (st) {
       if (st.interact) { const it = st.interact(this, m.stepState); if (it) consider(it, () => st.onInteract(this, m.stepState, it)); }
@@ -470,18 +470,19 @@ export class Game {
     // player
     if (!menu) {
       const D = this.driving;
-      if (D.active) { D.update(dt, active); if (active && (inp.hit('vehicle') || inp.hit('interact'))) D.exit(); }
+      let justExited = false;
+      if (D.active) { if (active && (inp.hit('vehicle') || inp.hit('interact'))) D.requestExit(); D.update(dt, active); if (D.wantExit && D.v && Math.hypot(D.v.vel.x, D.v.vel.y) < 3.2) { D.exit(true); D.wantExit = false; justExited = true; } }
       else {
         P.update(dt, this.rig.moveYaw, active); this.audio.setEngine(null);
         if (!P.boarded) this.traffic.pushOut(P.pos, P.radius);
       }
-      if (active && !D.active) {
+      if (active && !D.active && !justExited) {
         const it = this.gatherInteract(); this.curInteract = it;
         if (it && inp.hit('interact')) { it.cb(); this.audio.ui('click'); }
         else if (inp.hit('vehicle')) { const v = D.canEnter(); if (v) D.enter(v); }
         if (inp.hit('throw')) { if (P.throwStone(this.rig.aimDir())) this.audio.whoosh(); }
         if (inp.hit('protest')) this.tryProtest();
-      } else { this.curInteract = D.active && Math.abs(D.v.vel.x) < 4 ? { key: 'F', label: 'לרדת מה' + D.v.name } : null; if (active && D.active && inp.hit('protest')) this.tryProtest(); }
+      } else { this.curInteract = D.active ? { key: 'F', label: D.wantExit ? 'עוצר ויורד…' : 'לרדת מה' + D.v.name } : null; if (active && D.active && inp.hit('protest')) this.tryProtest(); }
     }
     // world systems
     const ctxBase = { player: P, time: this.state.time, camPos: this.camera.position };

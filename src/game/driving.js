@@ -31,6 +31,8 @@ export class Driving {
     g.ui.toast(`${v.name} · W/S נסיעה · A/D היגוי · רווח בלם יד · H צופר · F לרדת`);
   }
 
+  // F while driving: brake to a stop automatically, then step out
+  requestExit() { if (!this.v) return; this.wantExit = !this.wantExit || true; if (Math.hypot(this.v.vel.x, this.v.vel.y) > 3.2) this.g.ui.toast('בולם ויורד…'); }
   exit(force = false) {
     const g = this.g, P = g.player, v = this.v; if (!v) return false;
     const sp = Math.hypot(v.vel.x, v.vel.y); if (sp > 4 && !force) { g.ui.toast('צריך להאט כדי לרדת', 'warn'); return false; }
@@ -40,14 +42,15 @@ export class Driving {
     for (const [dx, dz, d] of tries) { const x = v.pos.x + dx * d, z = v.pos.z + dz * d; if (g.city.navFree(x, z) && !g.city.solidAt(x, 1, z)) { spot = { x, z }; break; } }
     if (!spot) spot = { x: v.pos.x + lx * (v.wid / 2 + 0.7), z: v.pos.z + lz * (v.wid / 2 + 0.7) };
     v.abandoned = true; v.speed = 0; v.vel.set(0, 0); v.mesh.rotation.set(0, v.yaw, 0);
-    this.v = null; P.vehicle = null; P.char.root.visible = true; P.anim.ride = 0; this.head.intensity = 0; this.head.visible = false;
+    this.v = null; this.wantExit = false; P.vehicle = null; P.char.root.visible = true; P.anim.ride = 0; this.head.intensity = 0; this.head.visible = false;
     P.teleport(spot.x, spot.z, v.yaw); g.audio.door(v.T.open ? 'none' : 'car'); g.audio.setEngine(null);
     return true;
   }
 
   update(dt, active) {
     const g = this.g, v = this.v, P = g.player, inp = g.input, T = v.T, A = g.audio;
-    const ax = active ? inp.moveAxis() : { x: 0, y: 0 }; const hand = active && inp.down('jump');
+    let ax = active ? inp.moveAxis() : { x: 0, y: 0 }; let hand = active && inp.down('jump');
+    if (this.wantExit) { const f0 = v.vel.x * Math.sin(v.yaw) + v.vel.y * Math.cos(v.yaw); ax = { x: ax.x, y: f0 > 0.5 ? -1 : f0 < -0.5 ? 1 : 0 }; hand = false; }
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
     let fs = v.vel.x * fx + v.vel.y * fz; let lat = v.vel.x * fz - v.vel.y * fx; // forward & lateral (left positive)
     const k = g.city.cellIndex(v.pos.x, v.pos.z); const gr = k >= 0 ? g.city.ground[k] : 0; const rough = gr === 3 || gr === 5 ? 0.6 : 1;
